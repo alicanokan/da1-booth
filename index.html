@@ -611,6 +611,15 @@ function openViewer(rec) {
   $("viewer").showModal();
 }
 $("closeViewer").addEventListener("click", () => $("viewer").close());
+// On phones a plain download lands in Files. The share sheet offers "Save Image", which puts it in Photos.
+const printFile = rec => new File([rec.blob], "da1-booth-" + String(rec.no).padStart(4, "0") + ".png", { type: "image/png" });
+const canSharePrint = () => { try { return TOUCH && !!navigator.canShare && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] }); } catch { return false; } };
+if (canSharePrint()) $("dl").textContent = "Save to Photos";
+$("dl").addEventListener("click", e => {
+  if (!current || !canSharePrint()) return;
+  e.preventDefault();
+  navigator.share({ files: [printFile(current)] }).catch(() => {});
+});
 $("viewer").addEventListener("click", e => { if (e.target === $("viewer")) $("viewer").close(); });
 $("del").addEventListener("click", async () => {
   const online = current.cloud && user && current.cloud === user.id;
