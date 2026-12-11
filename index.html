@@ -319,14 +319,32 @@ const TW = 576, TH = 720;                // dots across a 3-inch thermal head
 const band = new Float32Array(TH);
 for (let y = 0; y < TH; y++) band[y] = Math.random() < 0.03 ? 0.8 + Math.random() * 0.1 : 0.95 + Math.random() * 0.05;
 
+const auto = { lo: 0, hi: 1, g: 1 };
 function buildLut() {
-  const gain = Math.pow(2, state.exposure), c = state.contrast;
+  const gain = Math.pow(2, state.exposure), c = state.contrast, span = Math.max(0.2, auto.hi - auto.lo);
   for (let i = 0; i < 256; i++) {
-    let x = (i / 255) * gain;
+    let x = (i / 255 - auto.lo) / span;
+    x = x < 0 ? 0 : x > 1 ? 1 : x;
+    x = Math.pow(x, auto.g) * gain;
     x = (x - 0.5) * c + 0.5;
     x = x < 0 ? 0 : x > 1 ? 1 : x;
     lut[i] = x * 0.7 + x * x * (3 - 2 * x) * 0.3;
   }
+}
+function autoLevel(d) {                       // stretch shadows and highlights, then lift the midtones
+  const hist = new Uint32Array(256); let n = 0;
+  for (let j = 0; j < d.length; j += 16) { hist[(d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8]++; n++; }
+  let acc = 0, lo = 0, hi = 255, mid = 128, gotLo = false, gotMid = false;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (!gotLo && acc >= n * 0.01) { lo = i; gotLo = true; }
+    if (!gotMid && acc >= n * 0.5) { mid = i; gotMid = true; }
+    if (acc >= n * 0.99) { hi = i; break; }
+  }
+  auto.lo = lo / 255; auto.hi = Math.max(hi / 255, auto.lo + 0.2);
+  const m = Math.min(0.95, Math.max(0.05, (mid / 255 - auto.lo) / (auto.hi - auto.lo)));
+  auto.g = Math.min(1.5, Math.max(0.45, Math.log(0.47) / Math.log(m)));
+  buildLut();
 }
 buildLut();
 
@@ -351,6 +369,7 @@ function drawSource() {
 function render() {
   if (!drawSource()) return;
   const d = sctx.getImageData(0, 0, W, H).data;
+  autoLevel(d);
   for (let i = 0, j = 0; i < N; i++, j += 4) gray[i] = lut[(d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8];
   const st = STYLES[state.style], o = out.data;
   const ir = st.ink[0], ig = st.ink[1], ib = st.ink[2];
@@ -747,123 +766,202 @@ document.addEventListener("keydown", e => {
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
-// The 3D camera in the tray, built to the real camera's proportions: a flat square box, small lens
-// top right, purple shutter on top, and a tear-bar slot across the front that the print feeds out of.
+// The 3D camera, modelled on the real one: a flat square box split by a tear-bar slot, a lens in a
+// collar top right, shutter disc and flash switch on top, viewfinder and strap brackets as accents.
+// Neon is solid red with purple accents. Clear is a glass shell over a working mechanism.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const stage = document.getElementById("stage");
-const LIFT = 0.42, DEPTH = 0.46;          // body is 1 x 1 x DEPTH; LIFT is the gap under it for the hanging print
+const LIFT = 0.42, D = 0.5, F = D / 2, Q = Math.PI / 2;   // body is 1 x 1 x D; LIFT leaves room for the hanging print
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.localClippingEnabled = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color("#e9e9e7");          // same as the page, so glass has something to refract
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(-2, 4, 5); scene.add(key);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d8d4, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-2.5, 4, 4); scene.add(key);
+const back = new THREE.DirectionalLight(0xffffff, 0.9); back.position.set(3, 2, -4); scene.add(back);
 
 const view = new THREE.PerspectiveCamera(26, 1, 0.1, 50);
-view.position.set(0.62, 1.0, 3.35);
+view.position.set(0.85, 1.25, 3.45);
 const controls = new OrbitControls(view, renderer.domElement);
-controls.target.set(0, 0.76, 0);
+controls.target.set(0, 0.86, 0);
 controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true;
-controls.minPolarAngle = 1.05; controls.maxPolarAngle = 1.75;
-controls.minAzimuthAngle = -1.0; controls.maxAzimuthAngle = 1.0;
+controls.minPolarAngle = 0.35; controls.maxPolarAngle = 2.6;      // free to spin all the way round
 
+const M = (color, rough = 0.5, metal = 0, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.6, ...more });
 const body = new THREE.Group(); body.position.y = LIFT + 0.5; scene.add(body);
-const red = new THREE.MeshPhysicalMaterial({ color: 0xee2a1f, roughness: 0.62, metalness: 0 });
-const redDark = new THREE.MeshStandardMaterial({ color: 0xb81810, roughness: 0.7 });
-const ringMat = new THREE.MeshStandardMaterial({ color: 0x7a5be0, roughness: 0.4 });
-const purple = new THREE.MeshStandardMaterial({ color: 0x4a2db4, roughness: 0.45 });
-const steel = new THREE.MeshStandardMaterial({ color: 0xc9c9c9, roughness: 0.3, metalness: 0.9 });
-const black = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.35 });
-const add = (geo, mat, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz; body.add(m); return m; };
-const F = DEPTH / 2, SLOT_Y = 0.15, SLOT_W = 0.74;
+const inside = new THREE.Group(); inside.visible = false; body.add(inside);   // mechanism, seen through Clear
+const rims = new THREE.Group(); rims.visible = false; body.add(rims);         // glass edge glow
+const add = (geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, parent = body) => {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
+};
 
-add(new RoundedBoxGeometry(1, 1, DEPTH, 5, 0.035), red, 0, 0, 0);
-add(new THREE.BoxGeometry(1.003, 0.005, DEPTH + 0.003), redDark, 0, SLOT_Y + 0.012, 0);            // door seam
-add(new THREE.BoxGeometry(SLOT_W, 0.016, 0.02), black, 0, SLOT_Y, F - 0.006);                       // paper slot
-{                                                                                                    // tear bar teeth
-  const c = document.createElement("canvas"); c.width = 512; c.height = 8;
-  const x = c.getContext("2d"); x.fillStyle = "#8d1a14"; x.beginPath();
-  for (let i = 0; i < 64; i++) { x.moveTo(i * 8, 0); x.lineTo(i * 8 + 4, 8); x.lineTo(i * 8 + 8, 0); }
-  x.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  add(new THREE.PlaneGeometry(SLOT_W, 0.012), new THREE.MeshBasicMaterial({ map: t, transparent: true }), 0, SLOT_Y - 0.004, F + 0.0015);
-}
-// lens, top right, with its red collar
-add(new THREE.CylinderGeometry(0.108, 0.112, 0.05, 48), red, 0.31, 0.3, F + 0.02, Math.PI / 2);
-add(new THREE.CylinderGeometry(0.082, 0.082, 0.056, 48), black, 0.31, 0.3, F + 0.02, Math.PI / 2);
-add(new THREE.CylinderGeometry(0.05, 0.05, 0.058, 48), new THREE.MeshPhysicalMaterial({ color: 0x1b1b26, roughness: 0.05, metalness: 0.6, clearcoat: 1 }), 0.31, 0.3, F + 0.02, Math.PI / 2);
-add(new THREE.SphereGeometry(0.012, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }), 0.292, 0.318, F + 0.05);
-// flash
-const flashMat = new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xfff0c0, emissiveIntensity: 0.25, roughness: 0.3 });
-add(new THREE.CylinderGeometry(0.021, 0.021, 0.01, 24), flashMat, 0.135, 0.365, F + 0.002, Math.PI / 2);
-// top: shutter button and flash switch
-const shutter = add(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 48), purple, -0.27, 0.512, 0);
-add(new THREE.TorusGeometry(0.045, 0.004, 8, 40), ringMat, -0.27, 0.528, 0, Math.PI / 2);
-add(new THREE.CapsuleGeometry(0.02, 0.04, 6, 16), purple, -0.03, 0.508, 0, 0, Math.PI / 2);
-// sides: strap lugs and coin screws
-for (const sx of [-1, 1]) {
-  add(new THREE.BoxGeometry(0.03, 0.05, 0.02), steel, sx * 0.512, 0.3, 0);
-  add(new THREE.TorusGeometry(0.03, 0.009, 10, 28), steel, sx * 0.555, 0.3, 0);
-  add(new THREE.CylinderGeometry(0.06, 0.06, 0.008, 32), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 }), sx * 0.503, 0.3, -0.02, 0, Math.PI / 2);
-}
+const shell = new THREE.MeshPhysicalMaterial({ color: 0xee2420, roughness: 0.5, envMapIntensity: 0.8 });
+const accent = M(0x43288f, 0.5), accentHi = M(0x6b4bd0, 0.45);
+const seamMat = M(0xa81515, 0.7), ledMat = M(0x7c1111, 0.6);
+const chrome = M(0xdcdcdc, 0.18, 1, { envMapIntensity: 1.3 }), black = M(0x0b0b0c, 0.35);
+const rimMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { a: { value: 0.8 } },
+  vertexShader: "varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+  fragmentShader: "uniform float a; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.6); gl_FragColor = vec4(vec3(1.), f * a); }"
+});
 
-// what shows through the Clear shell: paper roll, battery, circuit board, print head, lens module
-const inside = new THREE.Group(); inside.visible = false; body.add(inside);
+// ----- shell, door seam, slot and tear bar -----
+const SLOT_Y = 0.15, SLOT_W = 0.74;
+const shellGeo = new RoundedBoxGeometry(1, 1, D, 8, 0.055);
+add(shellGeo, shell);
+add(shellGeo, rimMat, 0, 0, 0, 0, 0, 0, rims);
+add(new RoundedBoxGeometry(0.93, 0.93, D - 0.07, 6, 0.04), rimMat, 0, 0, 0, 0, 0, 0, rims);   // inner wall
+add(new THREE.BoxGeometry(1.002, 0.004, D + 0.002), seamMat, 0, SLOT_Y + 0.013, 0);
+add(new THREE.BoxGeometry(SLOT_W, 0.015, 0.03), black, 0, SLOT_Y, F - 0.012);
+const teethMat = new THREE.MeshBasicMaterial({ color: 0x6e0d0d, transparent: true });
 {
-  const put = (geo, color, x, y, z, rx = 0, rz = 0, rough = 0.5, metal = 0) => {
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
-    m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz; inside.add(m); return m;
-  };
-  const Q = Math.PI / 2;
-  put(new THREE.CylinderGeometry(0.15, 0.15, 0.7, 40), 0xe3e5e6, 0, -0.06, -0.03, 0, Q, 0.55);            // paper roll
-  put(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 20), 0x55595e, 0, -0.06, -0.03, 0, Q, 0.4);
-  put(new THREE.CylinderGeometry(0.1, 0.1, 0.8, 32), 0x101012, 0, -0.37, 0.02, 0, Q, 0.25);              // battery
-  put(new THREE.CylinderGeometry(0.101, 0.101, 0.16, 32), 0xd8d8d8, -0.2, -0.37, 0.02, 0, Q, 0.4);
-  put(new THREE.BoxGeometry(0.84, 0.24, 0.014), 0x15171a, 0, 0.34, -0.08, 0, 0, 0.6);                     // circuit board
-  put(new THREE.BoxGeometry(0.12, 0.09, 0.03), 0x2c2f35, -0.18, 0.34, -0.06, 0, 0, 0.4);
-  put(new THREE.BoxGeometry(0.07, 0.05, 0.03), 0xb9bcc0, 0.02, 0.37, -0.06, 0, 0, 0.3, 0.8);
-  put(new THREE.BoxGeometry(0.2, 0.03, 0.03), 0xc9a646, -0.05, 0.27, -0.06, 0, 0, 0.35, 0.7);
-  put(new THREE.BoxGeometry(0.76, 0.04, 0.07), 0x3b3e43, 0, SLOT_Y + 0.04, F - 0.07, 0, 0, 0.45);          // print head
-  put(new THREE.CylinderGeometry(0.022, 0.022, 0.76, 20), 0x0e0e0f, 0, SLOT_Y - 0.03, F - 0.06, 0, Q, 0.7);
-  put(new THREE.CylinderGeometry(0.078, 0.078, 0.24, 32), 0x121214, 0.31, 0.3, 0.08, Q, 0, 0.35);         // lens module
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 12;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.beginPath();
+  for (let i = 0; i < 128; i++) { x.moveTo(i * 8, 0); x.lineTo(i * 8 + 4, 12); x.lineTo(i * 8 + 8, 0); }
+  x.fill();
+  teethMat.map = new THREE.CanvasTexture(c);
+  add(new THREE.PlaneGeometry(SLOT_W, 0.014), teethMat, 0, SLOT_Y - 0.006, F + 0.0012);
 }
+// ----- debossed wordmark, lower left of the door -----
+const logoMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+{
+  const c = document.createElement("canvas"); c.width = 640; c.height = 280;
+  const x = c.getContext("2d");
+  x.font = '300 250px "Helvetica Neue", Helvetica, Arial, sans-serif'; x.textBaseline = "alphabetic";
+  x.fillStyle = "rgba(255,255,255,.28)"; x.fillText("DA1", 13, 243);
+  x.fillStyle = "rgba(0,0,0,.34)"; x.fillText("DA1", 10, 240);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  logoMat.map = t;
+  add(new THREE.PlaneGeometry(0.44, 0.1925), logoMat, -0.2, -0.33, F + 0.0012);
+}
+// ----- lens in its collar, flash beside it -----
+const LX = 0.29, LY = 0.29;
+add(new THREE.CylinderGeometry(0.124, 0.136, 0.03, 64), shell, LX, LY, F + 0.013, Q);
+add(new THREE.CylinderGeometry(0.098, 0.098, 0.034, 64), black, LX, LY, F + 0.013, Q);
+add(new THREE.TorusGeometry(0.082, 0.007, 10, 64), M(0x2b2b30, 0.3, 0.7), LX, LY, F + 0.03);
+add(new THREE.TorusGeometry(0.062, 0.005, 10, 64), M(0x18181b, 0.3, 0.7), LX, LY, F + 0.027);
+add(new THREE.CylinderGeometry(0.056, 0.056, 0.012, 48), new THREE.MeshPhysicalMaterial({ color: 0x0d0d14, roughness: 0.03, metalness: 0.5, clearcoat: 1, envMapIntensity: 1.6 }), LX, LY, F + 0.022, Q);
+add(new THREE.SphereGeometry(0.01, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }), LX - 0.02, LY + 0.02, F + 0.03);
+const flashMat = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c0, emissiveIntensity: 0.35, roughness: 0.3 });
+add(new THREE.TorusGeometry(0.027, 0.007, 10, 32), M(0xe6e6e6, 0.3, 0.3), 0.105, 0.335, F + 0.003);
+add(new THREE.CylinderGeometry(0.021, 0.021, 0.008, 24), flashMat, 0.105, 0.335, F + 0.003, Q);
+// ----- top: shutter disc, flash switch, viewfinder -----
+const shutter = new THREE.Group(); shutter.position.set(-0.25, 0.512, 0); body.add(shutter);
+add(new THREE.CylinderGeometry(0.108, 0.108, 0.024, 64), accent, 0, 0, 0, 0, 0, 0, shutter);
+add(new THREE.TorusGeometry(0.048, 0.004, 8, 48), accentHi, 0, 0.0125, 0, Q, 0, 0, shutter);
+add(new THREE.CapsuleGeometry(0.02, 0.07, 6, 16), seamMat, 0.05, 0.4925, 0.02, 0, 0, Q);
+add(new THREE.CylinderGeometry(0.023, 0.023, 0.03, 24), accent, 0.07, 0.512, 0.02);
+for (const [x, y, w, h] of [[0.31, 0.507, 0.3, 0.014], [0.31, 0.53, 0.27, 0.022], [0.31, 0.66, 0.27, 0.022]])
+  add(new RoundedBoxGeometry(w, h, 0.22, 3, 0.006), accent, x, y, -0.02);
+for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.024, 0.152, 0.22, 3, 0.006), accent, 0.31 + sx * 0.123, 0.595, -0.02);
+// ----- sides: strap brackets with chrome studs; LEDs, power and USB on the left -----
+for (const sx of [-1, 1]) {
+  add(new RoundedBoxGeometry(0.03, 0.2, 0.17, 3, 0.012), accent, sx * 0.513, 0.34, 0);
+  if (sx < 0) add(new RoundedBoxGeometry(0.11, 0.03, 0.17, 3, 0.012), accent, -0.46, 0.513, 0);
+  add(new THREE.CylinderGeometry(0.042, 0.042, 0.02, 32), chrome, sx * 0.537, 0.29, 0, 0, 0, Q);
+  add(new THREE.CylinderGeometry(0.02, 0.024, 0.036, 24), chrome, sx * 0.55, 0.29, 0, 0, 0, Q);
+  add(new THREE.TorusGeometry(0.03, 0.006, 8, 28), chrome, sx * 0.563, 0.29, 0, 0, Q, 0);
+}
+for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.007, 0.007, 0.004, 12), ledMat, -0.5005, 0.08 - i * 0.04, 0.14, 0, 0, Q);
+add(new THREE.CapsuleGeometry(0.014, 0.05, 6, 12), accent, -0.502, -0.13, 0.14).scale.x = 0.5;
+add(new THREE.CapsuleGeometry(0.014, 0.05, 6, 12), black, -0.5, -0.29, 0.14).scale.x = 0.3;
+
+// ----- the mechanism (Clear): paper roll, feed gears, platen, print head, board, battery -----
+const put = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = inside) => add(geo, mat, x, y, z, rx, ry, rz, parent);
+function gearGeo(r, teeth, thick) {
+  const sh = new THREE.Shape(), n = teeth * 4;
+  for (let i = 0; i <= n; i++) {
+    const a = i / n * Math.PI * 2, rr = (i % 4 < 2) ? r : r * 0.82;
+    i ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  for (let k = 0; k < 3; k++) {                       // spokes, so the turning reads
+    const h = new THREE.Path(), a = k / 3 * Math.PI * 2;
+    h.absellipse(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.18, r * 0.18, 0, Math.PI * 2);
+    sh.holes.push(h);
+  }
+  return new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false });
+}
+const roll = new THREE.Group(); roll.position.set(-0.02, -0.13, -0.01); inside.add(roll);
+{
+  const paperMat = M(0xe9eaeb, 0.42, 0.15);
+  put(new THREE.CylinderGeometry(0.19, 0.19, 0.66, 56), paperMat, 0, 0, 0, 0, 0, Q, roll);
+  put(new THREE.BoxGeometry(0.66, 0.004, 0.012), M(0xb9bcc0, 0.5), 0, 0.19, 0, 0, 0, 0, roll);          // paper edge line
+  for (const sx of [-1, 1]) {
+    put(gearGeo(0.2, 30, 0.012), M(0xf3f3f0, 0.4), sx * 0.336 - 0.006, 0, 0, 0, Q, 0, roll);           // flanges
+    put(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 20), M(0x3a3d42, 0.4), sx * 0.345, 0, 0, 0, 0, Q, roll);
+  }
+}
+const platen = put(new THREE.CylinderGeometry(0.026, 0.026, 0.76, 20), M(0x17171a, 0.8), 0, SLOT_Y - 0.035, F - 0.07, 0, 0, Q);
+put(new THREE.BoxGeometry(0.76, 0.004, 0.004), M(0xdddddd, 0.5), 0, 0.026, 0, 0, 0, 0, platen);
+const gearA = put(gearGeo(0.075, 16, 0.014), M(0xf1efe6, 0.4), 0.405, 0.0, 0.1, 0, Q, 0);
+const gearB = put(gearGeo(0.045, 10, 0.014), M(0xd9b24a, 0.35, 0.6), 0.405, SLOT_Y - 0.035, F - 0.07, 0, Q, 0);
+const gearC = put(gearGeo(0.035, 8, 0.014), M(0x2c2f34, 0.4), 0.405, -0.085, 0.165, 0, Q, 0);
+put(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 24), M(0xb8bcc2, 0.25, 0.9), 0.34, -0.085, 0.165, 0, 0, Q);   // motor
+const headMat = new THREE.MeshStandardMaterial({ color: 0x3b3e43, roughness: 0.45, emissive: 0xff3b10, emissiveIntensity: 0 });
+put(new THREE.BoxGeometry(0.76, 0.03, 0.06), headMat, 0, SLOT_Y + 0.045, F - 0.07);
+put(new THREE.PlaneGeometry(0.66, 0.2), M(0xf4f4f1, 0.6, 0, { side: THREE.DoubleSide }), -0.02, SLOT_Y - 0.1, F - 0.062, -0.42);   // paper path up to the head
+put(new RoundedBoxGeometry(0.84, 0.27, 0.3, 3, 0.02), M(0x1e2126, 0.55), -0.03, 0.335, -0.07);          // chassis
+put(new THREE.BoxGeometry(0.5, 0.2, 0.01), M(0x12362a, 0.6), -0.18, 0.335, 0.086);                      // board
+put(new THREE.BoxGeometry(0.1, 0.08, 0.02), M(0x2c2f35, 0.4), -0.3, 0.35, 0.095);
+put(new THREE.BoxGeometry(0.06, 0.04, 0.02), M(0xb9bcc0, 0.3, 0.8), -0.12, 0.37, 0.095);
+put(new THREE.BoxGeometry(0.16, 0.022, 0.02), M(0xc9a646, 0.35, 0.7), -0.16, 0.28, 0.095);
+put(new THREE.CylinderGeometry(0.085, 0.085, 0.3, 32), M(0x101012, 0.35), LX, LY, F - 0.16, Q);         // lens module
+put(new THREE.CylinderGeometry(0.07, 0.07, 0.78, 32), M(0x0f0f11, 0.25), 0, -0.405, -0.13, 0, 0, Q);    // battery
+put(new THREE.CylinderGeometry(0.071, 0.071, 0.14, 32), M(0xd8d8d8, 0.4), -0.22, -0.405, -0.13, 0, 0, Q);
+for (const sx of [-1, 1]) for (const sy of [-1, 1]) put(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 16), chrome, sx * 0.44, sy * 0.44, F - 0.04, Q);
+
 function setModel(name) {
   const clear = name === "clear";
-  red.color.set(clear ? 0xeef3f5 : 0xee2a1f);
-  red.transparent = clear; red.opacity = clear ? 0.2 : 1; red.depthWrite = !clear;
-  red.roughness = clear ? 0.05 : 0.62; red.clearcoat = clear ? 1 : 0; red.side = clear ? THREE.DoubleSide : THREE.FrontSide;
-  red.needsUpdate = true;
-  redDark.color.set(clear ? 0x9aa4aa : 0xb81810);
-  purple.color.set(clear ? 0x141416 : 0x4a2db4);
-  ringMat.color.set(clear ? 0x3a3a3f : 0x7a5be0);
-  inside.visible = clear;
+  shell.color.set(clear ? 0xffffff : 0xee2420);
+  shell.transmission = clear ? 1 : 0; shell.thickness = clear ? 0.05 : 0; shell.ior = 1.47;
+  shell.roughness = clear ? 0.035 : 0.5; shell.clearcoat = clear ? 1 : 0; shell.clearcoatRoughness = 0.04;
+  shell.envMapIntensity = clear ? 1.8 : 0.8;
+  shell.attenuationColor = new THREE.Color(0xd6e6f2); shell.attenuationDistance = clear ? 0.9 : Infinity;
+  shell.needsUpdate = true;
+  accent.color.set(clear ? 0x121214 : 0x43288f); accentHi.color.set(clear ? 0x2e2e33 : 0x6b4bd0);
+  seamMat.color.set(clear ? 0x9fb0ba : 0xa81515); ledMat.color.set(clear ? 0x2a2a2e : 0x7c1111);
+  teethMat.color.set(clear ? 0x4a4f55 : 0x6e0d0d);
+  logoMat.opacity = clear ? 0.75 : 1;
+  inside.visible = clear; rims.visible = clear;
 }
+
 const slot = { y: LIFT + 0.5 + SLOT_Y, z: F + 0.006, w: 0.7 };
 const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), slot.y);
-let paper = null, actx = null;
+let paper = null, actx = null, printing = false;
 
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false);
   view.aspect = w / h;
-  view.fov = w / h < 0.85 ? 26 * 0.85 / (w / h) : 26;   // keep the whole camera and strip in view on narrow stages
+  view.fov = w / h < 0.9 ? 26 * 0.9 / (w / h) : 26;     // keep the whole camera and strip in view on narrow stages
   view.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
+const clock = new THREE.Clock();
 (function loop() {
   requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
   if (document.hidden || stage.hidden) return;
+  if (printing) {                                       // the feed train turns while a print is coming out
+    roll.rotation.x += dt * 1.6;
+    platen.rotation.x -= dt * 11;
+    gearB.rotation.x -= dt * 11; gearA.rotation.x += dt * 11 * 0.6; gearC.rotation.x -= dt * 11 * 0.6 * 2.14;
+    headMat.emissiveIntensity = 0.12 + Math.random() * 0.1;
+  }
   controls.update(); renderer.render(scene, view);
 })();
 
@@ -880,7 +978,7 @@ new ResizeObserver(resize).observe(stage);
     if (!down) return;
     const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 600;
     down = null;
-    if (still && onCamera(e)) window.shoot();          // a click shoots; a drag turns the camera
+    if (still && onCamera(e)) window.shoot();          // a click shoots; a drag spins the camera
   });
   el.addEventListener("pointermove", e => { if (!e.buttons) stage.style.cursor = onCamera(e) ? "pointer" : "grab"; });
   stage.addEventListener("keydown", e => { if (e.key === "Enter") window.shoot(); });
@@ -891,8 +989,8 @@ window.cam3d = {
     const t0 = performance.now();
     (function k() {
       const t = (performance.now() - t0) / 320, a = t >= 1 ? 0 : Math.sin(t * Math.PI);
-      flashMat.emissiveIntensity = 0.25 + a * 6;
-      if (!calm()) shutter.position.y = 0.512 - a * 0.016;
+      flashMat.emissiveIntensity = 0.35 + a * 7;
+      if (!calm()) shutter.position.y = 0.512 - a * 0.014;
       if (t < 1) requestAnimationFrame(k);
     })();
   },
@@ -904,7 +1002,7 @@ window.cam3d = {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     if (paper) {                          // the last print is torn off and falls away
       const old = paper, t0 = performance.now(), y0 = old.position.y;
-      old.material.clippingPlanes = [];
+      old.material.clippingPlanes = []; old.material.transparent = true;
       (function fall() {
         const t = (performance.now() - t0) / 420;
         old.position.y = y0 - t * t * 1.4; old.rotation.z = t * 0.25; old.material.opacity = Math.max(0, 1 - t);
@@ -913,24 +1011,26 @@ window.cam3d = {
       })();
     }
     const w = slot.w, h = w * tex.image.height / tex.image.width;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, clippingPlanes: [clip] });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, clippingPlanes: [clip] });
     paper = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     const top = slot.y + h / 2, travel = h - 0.015;
     paper.position.set(0, top, slot.z);
     scene.add(paper);
     if (calm()) { paper.position.y = top - travel; return; }
     const steps = 64;
-    for (let i = 1; i <= steps; i++) {    // the print head advances one row at a time
-      paper.position.y = top - travel * i / steps;
-      body.position.x = (i % 2 ? 1 : -1) * 0.003;
-      if (actx) {
-        const o = actx.createOscillator(), g = actx.createGain();
-        o.type = "square"; o.frequency.value = 62 + Math.random() * 14; g.gain.value = 0.025;
-        o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.035);
+    printing = true;
+    try {
+      for (let i = 1; i <= steps; i++) {  // the print head advances one row at a time
+        paper.position.y = top - travel * i / steps;
+        body.position.x = (i % 2 ? 1 : -1) * 0.003;
+        if (actx) {
+          const o = actx.createOscillator(), g = actx.createGain();
+          o.type = "square"; o.frequency.value = 62 + Math.random() * 14; g.gain.value = 0.025;
+          o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.035);
+        }
+        await wait(55);
       }
-      await wait(55);
-    }
-    body.position.x = 0;
+    } finally { printing = false; headMat.emissiveIntensity = 0; body.position.x = 0; }
     await wait(450);
   }
 };
