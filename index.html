@@ -48,8 +48,12 @@
   .settings summary { cursor: pointer; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; text-align: center; padding: 6px; }
   .settings[open] summary { margin-bottom: 12px; }
   .has-cam3d #shoot { display: none; }
-  .ditherbtn { border-radius: 999px; padding: 8px 18px; }
-  .ditherbtn[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .rawsw { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; cursor: pointer; font: inherit; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; padding: 6px 4px; }
+  .rawsw .track { width: 40px; height: 22px; border-radius: 11px; background: var(--line); position: relative; }
+  .rawsw .knob { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .rawsw[aria-checked=true] { color: var(--ink); }
+  .rawsw[aria-checked=true] .track { background: var(--ink); }
+  .rawsw[aria-checked=true] .knob { transform: translateX(18px); }
   .dbar { display: flex; gap: 16px; align-items: center; padding: 14px; border: 1px solid var(--line); background: var(--paper); max-width: 100%; }
   .dbar[hidden] { display: none; }
   .dbar canvas { width: 120px; height: 150px; flex: none; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
@@ -248,7 +252,7 @@
       <label><input type="radio" name="model" id="model-clear" value="clear"><span class="sw sw-clear"></span>Clear</label>
     </div>
 
-    <button class="ghost ditherbtn" id="ditherBtn" type="button" aria-pressed="false">Dither it</button>
+    <button class="rawsw" id="ditherBtn" type="button" role="switch" aria-checked="false"><span class="track" aria-hidden="true"><span class="knob"></span></span>Raw</button>
     <div class="dbar" id="dbar" hidden>
       <canvas id="dprev" width="200" height="250" aria-label="Live dither preview"></canvas>
       <div class="dctl">
@@ -265,10 +269,10 @@
       <div class="controls">
         <div class="styles" role="radiogroup" aria-label="Print style">
           <label><input type="radio" name="style" id="style-receipt" value="receipt">Thermal</label>
-          <label><input type="radio" name="style" id="style-booth" value="booth" checked>Silver</label>
+          <label><input type="radio" name="style" id="style-booth" value="booth">Silver</label>
           <label><input type="radio" name="style" id="style-news" value="news">Newsprint</label>
           <label><input type="radio" name="style" id="style-copy" value="copy">Photocopy</label>
-          <label><input type="radio" name="style" id="style-dither" value="dither">Dither</label>
+          <label><input type="radio" name="style" id="style-dither" value="dither" checked>Dither</label>
         </div>
         <div class="dlab" id="dlab" hidden>
           <label class="dial" for="dMethod">Dither method
@@ -385,7 +389,7 @@ const DITHERS = {                                   // [dx, dy, weight] lists an
 };
 const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
 const dith = { method: "fs", size: 2, color: "bw" };
-try { Object.assign(dith, JSON.parse(localStorage.getItem("da1-booth-dither") || "{}")); } catch {}
+try { Object.assign(dith, JSON.parse(localStorage.getItem("da1-booth-dither-v2") || "{}")); } catch {}
 if (!DITHERS[dith.method]) dith.method = "fs";
 const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
 function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
@@ -432,7 +436,7 @@ function renderDither(o) {
     }
   }
 }
-const state = { style: "booth", exposure: 0, contrast: 1.25, source: null, photo: null, busy: false };
+const state = { style: "dither", exposure: 0, contrast: 1.25, source: null, photo: null, busy: false };
 
 const $ = id => document.getElementById(id);
 const view = $("view"), vctx = view.getContext("2d");
@@ -664,8 +668,8 @@ $("fileIn").addEventListener("change", async e => {
 });
 
 /* ---------- controls ---------- */
-try { const sv = localStorage.getItem("da1-booth-style"); if (sv && STYLES[sv]) { state.style = sv; $("style-" + sv).checked = true; } } catch {}
-const saveDither = () => { try { localStorage.setItem("da1-booth-dither", JSON.stringify(dith)); } catch {} };
+try { const sv = localStorage.getItem("da1-booth-style-v2"); if (sv && STYLES[sv]) { state.style = sv; $("style-" + sv).checked = true; } } catch {}
+const saveDither = () => { try { localStorage.setItem("da1-booth-dither-v2", JSON.stringify(dith)); } catch {} };
 let paintDither = function () {
   $("dlab").hidden = state.style !== "dither";
   $("dMethod").value = dith.method;
@@ -679,14 +683,14 @@ const paintDitherSettings = paintDither;
 paintDither = function () {
   paintDitherSettings();
   const on = state.style === "dither";
-  $("ditherBtn").setAttribute("aria-pressed", on); $("ditherBtn").textContent = on ? "Dither it: on" : "Dither it";
-  $("dbar").hidden = !on;
+  $("ditherBtn").setAttribute("aria-checked", !on);          // Raw on = dither off
+  $("dbar").hidden = true;                                    // the big panel stays out of the way; fine-tuning lives in Print settings
   $("dinfo").textContent = DITHERS[dith.method].name + " | " + dith.size + "× | " + D_COLOR_NAMES[dith.color];
   $("dColor").textContent = D_COLOR_NAMES[dith.color];
   drawPreview();
 };
 function drawPreview() {
-  if (state.style !== "dither" || state.busy || !state.source) return;
+  if ($("dbar").hidden || state.style !== "dither" || state.busy || !state.source) return;
   render();
   const pc = $("dprev").getContext("2d"); pc.imageSmoothingEnabled = dith.size < 4; pc.drawImage($("view"), 0, 0, 200, 250);
 }
@@ -694,7 +698,7 @@ setInterval(() => { if (state.source === "camera" && !document.hidden) drawPrevi
 function setStyle(v) {
   if (v !== "dither") prevStyle = v; else if (state.style !== "dither") prevStyle = state.style;
   state.style = v; $("style-" + v).checked = true;
-  try { localStorage.setItem("da1-booth-style", v); } catch {}
+  try { localStorage.setItem("da1-booth-style-v2", v); } catch {}
   paintDither(); render();
 }
 function stepDither(what, dir) {
@@ -711,7 +715,7 @@ $("dDown").addEventListener("click", () => stepDither("size", -1));
 $("dColor").addEventListener("click", () => stepDither("color"));
 $("dprev").addEventListener("click", () => stepDither("color"));
 document.addEventListener("keydown", e => {
-  if (state.style !== "dither" || $("viewer").open || $("signin").open || $("rollView").open) return;
+  if ($("dbar").hidden || state.style !== "dither" || $("viewer").open || $("signin").open || $("rollView").open) return;
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   const m = { ArrowLeft: ["method", -1], ArrowRight: ["method", 1], ArrowUp: ["size", 1], ArrowDown: ["size", -1] }[e.key];
   if (m) { e.preventDefault(); stepDither(m[0], m[1]); }
