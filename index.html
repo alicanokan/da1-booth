@@ -734,7 +734,7 @@ $("del").addEventListener("click", async () => {
 const SUPA_URL = "https://ralyyojiwvnsqdnxkfwb.supabase.co";
 const SUPA_KEY = "sb_publishable_KWCW83UUfYvjVUnyyX3-Gw_KuaMbXur";
 const BUCKET = "booth-prints";
-const sb = window.supabase ? window.supabase.createClient(SUPA_URL, SUPA_KEY) : null;
+const sb = window.supabase ? window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true } }) : null;
 let user = null, syncing = false;
 function cloudMsg(t) { $("cloudMsg").textContent = t; }
 function paintAcct() {
@@ -787,6 +787,14 @@ if (sb) sb.auth.onAuthStateChange((_e, session) => {
   if (u && changed) setTimeout(sync, 0);
 });
 paintAcct();
+if (sb) sb.auth.initializePromise.then(async r => {          // coming back from Google: finish the sign-in, or say why it failed
+  const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
+  const problem = (r && r.error && r.error.message) || q.get("error_description") || h.get("error_description");
+  if (problem) cloudMsg("Sign-in did not finish: " + problem);
+  const { data } = await sb.auth.getSession();
+  if (data && data.session && !user) { user = data.session.user; paintAcct(); sync(); }
+  if (q.has("code") || q.has("error")) history.replaceState(null, "", location.pathname);
+});
 $("acctBtn").addEventListener("click", async () => {
   if (user) {
     await sb.auth.signOut();
