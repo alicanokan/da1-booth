@@ -930,7 +930,11 @@ for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.024, 0.152, 0.22, 3, 0.00
 const vfVideo = document.querySelector("#offscreen video");
 const vfTex = new THREE.VideoTexture(vfVideo); vfTex.colorSpace = THREE.SRGBColorSpace;
 const VF_W = 0.224, VF_H = 0.11;
-const vfScreen = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.MeshBasicMaterial({ map: vfTex, side: THREE.DoubleSide, toneMapped: false }), 0.31, 0.595, -0.02);
+const vfScreen = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.ShaderMaterial({                // black and white, half see-through
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { map: { value: vfTex }, rep: { value: vfTex.repeat }, off: { value: vfTex.offset } },
+  vertexShader: "uniform vec2 rep; uniform vec2 off; varying vec2 vUv; void main(){ vUv = uv * rep + off; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
+  fragmentShader: "uniform sampler2D map; varying vec2 vUv; void main(){ vec3 c = texture2D(map, vUv).rgb; float g = dot(c, vec3(.299,.587,.114)); g = clamp((g - .5) * 1.25 + .55, 0., 1.); gl_FragColor = vec4(vec3(g), .5); }"
+}), 0.31, 0.595, -0.02);
 vfScreen.scale.x = -1; vfScreen.visible = false;
 function vfUpdate() {
   const live = !!vfVideo.srcObject && vfVideo.readyState >= 2 && vfVideo.videoWidth > 0;
