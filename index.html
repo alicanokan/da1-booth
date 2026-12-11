@@ -926,6 +926,20 @@ add(new THREE.CylinderGeometry(0.023, 0.023, 0.03, 24), accent, 0.07, 0.512, 0.0
 for (const [x, y, w, h] of [[0.31, 0.507, 0.3, 0.014], [0.31, 0.53, 0.27, 0.022], [0.31, 0.66, 0.27, 0.022]])
   add(new RoundedBoxGeometry(w, h, 0.22, 3, 0.006), accent, x, y, -0.02);
 for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.024, 0.152, 0.22, 3, 0.006), accent, 0.31 + sx * 0.123, 0.595, -0.02);
+// live webcam picture inside the viewfinder frame, mirrored like a selfie
+const vfVideo = document.querySelector("#offscreen video");
+const vfTex = new THREE.VideoTexture(vfVideo); vfTex.colorSpace = THREE.SRGBColorSpace;
+const VF_W = 0.224, VF_H = 0.11;
+const vfScreen = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.MeshBasicMaterial({ map: vfTex, side: THREE.DoubleSide, toneMapped: false }), 0.31, 0.595, -0.02);
+vfScreen.scale.x = -1; vfScreen.visible = false;
+function vfUpdate() {
+  const live = !!vfVideo.srcObject && vfVideo.readyState >= 2 && vfVideo.videoWidth > 0;
+  vfScreen.visible = live;
+  if (!live) return;
+  const k = (vfVideo.videoWidth / vfVideo.videoHeight) / (VF_W / VF_H);      // crop the video to the frame's shape
+  if (k < 1) { vfTex.repeat.set(1, k); vfTex.offset.set(0, (1 - k) / 2); }
+  else { vfTex.repeat.set(1 / k, 1); vfTex.offset.set((1 - 1 / k) / 2, 0); }
+}
 // ----- sides: strap brackets with chrome studs; LEDs, power and USB on the left -----
 for (const sx of [-1, 1]) {
   add(new RoundedBoxGeometry(0.03, 0.2, 0.17, 3, 0.012), accent, sx * 0.513, 0.34, 0);
@@ -1023,6 +1037,7 @@ const clock = new THREE.Clock();
     gearB.rotation.x -= dt * 11; gearA.rotation.x += dt * 11 * 0.6; gearC.rotation.x -= dt * 11 * 0.6 * 2.14;
     headMat.emissiveIntensity = 0.12 + Math.random() * 0.1;
   }
+  vfUpdate();
   controls.update(); renderer.render(scene, view);
 })();
 
