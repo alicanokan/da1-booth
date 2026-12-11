@@ -49,7 +49,7 @@
   .settings[open] summary { margin-bottom: 12px; }
   .has-cam3d #shoot { display: none; }
   .shootrow { display: flex; gap: 10px; align-items: stretch; justify-content: center; }
-  #flip { display: none; align-items: center; gap: 6px; border-radius: 999px; padding: 9px 16px; background: var(--paper); }
+  #flip { display: none; align-items: center; justify-content: center; border-radius: 50%; width: 46px; min-height: 46px; padding: 0; background: var(--paper); }
   @media (pointer: coarse) { .has-cam3d #shoot { display: inline-block; } #flip { display: inline-flex; } }
   .coach { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; text-align: center; }
   .coach[hidden] { display: none; }
@@ -227,7 +227,7 @@
 
     <div class="stage" id="stage" hidden role="button" tabindex="0" aria-label="The camera. Click it to take a picture; the print feeds out of the slot on its front."><div class="coach" id="coach" hidden><span class="ping"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.6 3.6 6.2-2.6 1.5-3.6-6.2L6 18z" fill="#fff" stroke="#171717" stroke-width="1.4" stroke-linejoin="round"/></svg></span><span class="tip">Click the camera to take your picture</span><span class="sub">Drag to spin it</span></div></div>
     <p class="cta" id="emptyText" role="status">Click the camera to take a picture.</p>
-    <div class="shootrow"><button class="shutter" id="shoot" type="button" style="flex:none">Take picture</button><button class="ghost" id="flip" type="button" aria-label="Flip the camera (front or back)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4"/></svg><span>Flip</span></button></div>
+    <div class="shootrow"><button class="shutter" id="shoot" type="button" style="flex:none">Take picture</button><button class="ghost" id="flip" type="button" aria-label="Flip the camera (front or back)"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4"/></svg></button></div>
 
     <div class="models" id="models" role="radiogroup" aria-label="Camera model" hidden>
       <label><input type="radio" name="model" id="model-neon" value="neon" checked><span class="sw sw-neon"></span>Neon</label>
