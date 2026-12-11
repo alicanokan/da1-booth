@@ -37,16 +37,18 @@
   button, input { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--safelight); outline-offset: 2px; }
 
-  .app {
-    min-height: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: 0;
-  }
-  .booth, .tray { padding: 24px clamp(16px, 3vw, 36px) 32px; min-width: 0; }
-  .booth { border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px; }
-  .tray { background: var(--bench); display: flex; flex-direction: column; gap: 18px; }
-
+  /* Layout idea: the camera is the whole first screen. Click it to shoot. The archive sits below the fold. */
+  .app { min-height: 100%; display: flex; flex-direction: column; }
+  .hero, .tray { padding: 24px clamp(16px, 3vw, 36px) 32px; min-width: 0; }
+  .hero { min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .hero > header { width: 100%; }
+  .tray { background: var(--bench); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px; }
+  .cta { margin: 0; min-height: 1.5em; text-align: center; color: var(--muted); max-width: 52ch; }
+  .settings { width: 100%; max-width: 440px; }
+  .settings summary { cursor: pointer; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; text-align: center; padding: 6px; }
+  .settings[open] summary { margin-bottom: 12px; }
+  .has-cam3d #shoot { display: none; }
+  .offscreen { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   h1, h2 { font-family: var(--display); font-weight: 700; margin: 0; text-wrap: balance; letter-spacing: -0.02em; }
   h1 { font-size: 28px; color: var(--safelight); }
@@ -90,7 +92,7 @@
     font-family: var(--display); font-size: clamp(90px, 22vw, 200px); color: #fff;
     text-shadow: 0 2px 30px rgba(0,0,0,.6); pointer-events: none;
   }
-  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .flash { position: fixed; inset: 0; z-index: 50; background: #fff; opacity: 0; pointer-events: none; }
   .flash.go { animation: flash .5s ease-out; }
   @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
 
@@ -145,7 +147,7 @@
   .none { color: var(--muted); border: 1px dashed var(--line); padding: 28px 20px; max-width: 46ch; }
   .none p { margin: 0; }
 
-  .stage { position: relative; height: 430px; margin: -12px 0 -6px; cursor: grab; touch-action: pan-y; }
+  .stage { position: relative; width: 100%; max-width: 820px; flex: 1 1 auto; min-height: 380px; height: min(66vh, 680px); cursor: grab; touch-action: pan-y; }
   .stage:active { cursor: grabbing; }
   .stage[hidden] { display: none; }
   .stage canvas { display: block; width: 100%; height: 100%; }
@@ -186,61 +188,49 @@
 </head>
 <body>
 <div class="app">
-  <section class="booth" aria-label="Booth">
+  <section class="hero" aria-label="Camera">
     <header>
       <h1>DA1 Booth</h1>
       <div class="status"><span class="lamp" id="lamp"></span><span id="statusText">Camera off</span></div>
     </header>
 
-    <div class="camera">
-    <div class="finder">
-      <canvas id="view" width="800" height="1000" aria-label="Live preview of your print"></canvas>
-      <div class="empty" id="empty">
-        <p id="emptyText">Turn on the camera to see yourself as a print.</p>
-        <div class="row" style="justify-content:center">
-          <button class="ghost" id="camBtn" type="button">Turn on camera</button>
-          <label class="ghost" for="fileIn" style="cursor:pointer">Use a photo instead</label>
-        </div>
-      </div>
-      <div class="count" id="count" aria-live="assertive"></div>
-      <div class="flash" id="flash"></div>
-    </div>
-    <div class="slot" aria-hidden="true"></div>
-    <div class="feed" id="feed" hidden><img id="feedImg" alt=""></div>
-    </div>
-    <input type="file" id="fileIn" accept="image/*" hidden>
+    <div class="stage" id="stage" hidden role="button" tabindex="0" aria-label="The camera. Click it to take a picture; the print feeds out of the slot on its front."></div>
+    <p class="cta" id="emptyText" role="status">Click the camera to take a picture.</p>
+    <button class="shutter" id="shoot" type="button" style="flex:none">Take picture</button>
 
-    <div class="controls">
-      <div class="styles" role="radiogroup" aria-label="Print style">
-        <label><input type="radio" name="style" id="style-receipt" value="receipt" checked>Thermal</label>
-        <label><input type="radio" name="style" id="style-booth" value="booth">Silver</label>
-        <label><input type="radio" name="style" id="style-news" value="news">Newsprint</label>
-        <label><input type="radio" name="style" id="style-copy" value="copy">Photocopy</label>
-      </div>
-      <div class="dials">
-        <label class="dial" for="exposure">Exposure
-          <input type="range" id="exposure" min="-1" max="1" step="0.05" value="0">
-        </label>
-        <label class="dial" for="contrast">Contrast
-          <input type="range" id="contrast" min="0.7" max="2.2" step="0.05" value="1.25">
-        </label>
-      </div>
-      <input class="caption" id="caption" type="text" maxlength="40" placeholder="Write a caption for the print" aria-label="Caption">
-      <div class="row">
-        <button class="shutter" id="shoot" type="button" disabled>Take picture</button>
-        <label class="ghost" for="fileIn" id="photoAlt" style="cursor:pointer">Use a photo</label>
-      </div>
-      <p class="hint">Press <kbd>Space</kbd> to shoot. You get three seconds to pose.</p>
-      <p class="hint">Unofficial fan project. Not affiliated with DA1 Camera or Twogather.</p>
-    </div>
-  </section>
-
-  <section class="tray" aria-label="Archive">
-    <div class="stage" id="stage" hidden role="img" aria-label="The camera. Each print feeds out of the slot on its front."></div>
     <div class="models" id="models" role="radiogroup" aria-label="Camera model" hidden>
       <label><input type="radio" name="model" id="model-neon" value="neon" checked><span class="sw sw-neon"></span>Neon</label>
       <label><input type="radio" name="model" id="model-clear" value="clear"><span class="sw sw-clear"></span>Clear</label>
     </div>
+
+    <details class="settings">
+      <summary>Print settings</summary>
+      <div class="controls">
+        <div class="styles" role="radiogroup" aria-label="Print style">
+          <label><input type="radio" name="style" id="style-receipt" value="receipt" checked>Thermal</label>
+          <label><input type="radio" name="style" id="style-booth" value="booth">Silver</label>
+          <label><input type="radio" name="style" id="style-news" value="news">Newsprint</label>
+          <label><input type="radio" name="style" id="style-copy" value="copy">Photocopy</label>
+        </div>
+        <div class="dials">
+          <label class="dial" for="exposure">Exposure
+            <input type="range" id="exposure" min="-1" max="1" step="0.05" value="0">
+          </label>
+          <label class="dial" for="contrast">Contrast
+            <input type="range" id="contrast" min="0.7" max="2.2" step="0.05" value="1.25">
+          </label>
+        </div>
+        <input class="caption" id="caption" type="text" maxlength="40" placeholder="Write a caption for the print" aria-label="Caption">
+        <div class="row" style="justify-content:center">
+          <label class="ghost" for="fileIn" style="cursor:pointer">Print a photo from this computer</label>
+          <button class="ghost" id="camBtn" type="button">Use the camera</button>
+        </div>
+      </div>
+    </details>
+    <p class="hint">Press <kbd>Space</kbd> or click the camera to shoot. Unofficial fan project, not affiliated with DA1 Camera or Twogather.</p>
+  </section>
+
+  <section class="tray" aria-label="Archive">
     <header>
       <h2>Archive</h2>
       <div class="acct">
@@ -253,6 +243,9 @@
     <div class="prints" id="prints"></div>
   </section>
 </div>
+<div class="offscreen" id="offscreen" aria-hidden="true"><canvas id="view" width="800" height="1000"></canvas></div>
+<div class="flash" id="flash"></div>
+<input type="file" id="fileIn" accept="image/*" hidden>
 
 <dialog id="viewer" aria-label="Print">
   <div class="sheet">
@@ -305,6 +298,8 @@ const hctx = half.getContext("2d", { willReadFrequently: true });
 const low = document.createElement("canvas"); low.width = W / 4; low.height = H / 4;
 const lctx = low.getContext("2d", { willReadFrequently: true });
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
+$("offscreen").appendChild(video);          // kept in the page so every browser keeps decoding frames
+const say = t => { $("emptyText").textContent = t; };
 
 /* ---------- precomputed tables ---------- */
 const N = W * H;
@@ -443,45 +438,38 @@ function render() {
   vctx.putImageData(out, 0, 0);
 }
 
-let lastFrame = 0;
-function loop(t) {
-  if (state.source === "camera" && !document.hidden && t - lastFrame > 66) { lastFrame = t; render(); }
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-
 /* ---------- camera and photo input ---------- */
 function setReady(label) {
-  $("empty").hidden = true;
-  $("shoot").disabled = false;
   $("lamp").classList.toggle("on", state.source === "camera");
   $("statusText").textContent = label;
 }
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    $("emptyText").textContent = "This browser cannot reach the camera here. Open the page at http://localhost, or use a photo.";
+    say("This browser cannot reach the camera on this page. Open Print settings to print a photo instead.");
     return;
   }
-  $("emptyText").textContent = "Waiting for the camera. Your browser may ask for permission.";
+  say("Waiting for the camera. Your browser may ask for permission.");
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 }, facingMode: "user" }, audio: false });
     video.srcObject = stream;
     await video.play();
     state.source = "camera";
-    setReady("Camera live");
+    setReady("Camera ready");
+    say("Click the camera to take a picture.");
   } catch (err) {
     const blocked = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
     const missing = err && (err.name === "NotFoundError" || err.name === "OverconstrainedError");
-    $("emptyText").textContent = blocked
-      ? "Camera access is blocked. Allow the camera for this page in your browser's address bar, then turn it on again."
-      : missing ? "No camera was found on this computer. You can use a photo instead."
-      : "The camera did not start. Close other apps that use it, then try again.";
+    say(blocked
+      ? "Camera access is blocked. Allow the camera for this page in your browser's address bar, then click the camera."
+      : missing ? "No camera was found on this computer. Open Print settings to print a photo instead."
+      : "The camera did not start. Close other apps that use it, then click the camera.");
   }
 }
 function usePhoto(img) {
   if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
   state.photo = img; state.source = "photo";
   setReady("Photo loaded");
+  say("Photo loaded. Click the camera to print it.");
   render();
 }
 $("camBtn").addEventListener("click", startCamera);
@@ -489,7 +477,7 @@ $("fileIn").addEventListener("change", async e => {
   const f = e.target.files[0];
   if (!f) return;
   try { usePhoto(await createImageBitmap(f)); }
-  catch { $("emptyText").textContent = "That file could not be read as a picture. Try a JPEG or PNG."; }
+  catch { say("That file could not be read as a picture. Try a JPEG or PNG."); }
   e.target.value = "";
 });
 
@@ -697,8 +685,9 @@ async function compose(caption, no, when) {
 // the strip feeds out of the slot under the viewfinder in printer steps, then is torn off into the archive
 async function feedOut(blob) {
   if (window.cam3d && window.cam3d.ready) {
-    try { await window.cam3d.print(blob); return; } catch {}
+    try { await window.cam3d.print(blob); } catch {}
   }
+  return;
   const feed = $("feed"), img = $("feedImg"), url = URL.createObjectURL(blob);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   img.src = url;
@@ -715,17 +704,19 @@ async function feedOut(blob) {
   URL.revokeObjectURL(url);
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function shoot(skipCountdown) {
-  if (state.busy || !state.source) return;
+async function shoot() {
+  if (state.busy) return;
   state.busy = true; $("shoot").disabled = true;
   try {
-    if (state.source === "camera" && !skipCountdown) {
-      for (let n = 3; n > 0; n--) { $("count").textContent = n; await wait(850); }
-      $("count").textContent = "";
+    if (!state.source) {                       // first click can also be the one that grants the camera
+      await startCamera();
+      if (!state.source) return;
+      await wait(700);                         // let the exposure settle
     }
     render();
     if (window.cam3d && window.cam3d.ready) window.cam3d.snap();
     const f = $("flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go");
+    say("Printing…");
     const when = new Date(), no = nextNo(), caption = $("caption").value.trim();
     const blob = await compose(caption, no, when);
     const rec = { id: when.getTime(), no, caption, style: state.style, blob };
@@ -733,6 +724,7 @@ async function shoot(skipCountdown) {
     const sent = user ? uploadRec(rec).then(() => true, () => false) : null;
     await feedOut(blob);
     addThumb(rec, true); setCount();
+    say(state.source === "photo" ? "Done. Click the camera to print it again." : "Click the camera for another.");
     if (sent && !(await sent)) cloudMsg("That print did not upload. It is safe on this computer and will upload when you reload.");
   } finally {
     state.busy = false; $("shoot").disabled = false;
@@ -875,6 +867,24 @@ new ResizeObserver(resize).observe(stage);
   controls.update(); renderer.render(scene, view);
 })();
 
+{
+  const el = renderer.domElement, ray = new THREE.Raycaster();
+  let down = null;
+  const onCamera = e => {
+    const r = el.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), view);
+    return ray.intersectObject(body, true).length > 0 || (paper ? ray.intersectObject(paper).length > 0 : false);
+  };
+  el.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  el.addEventListener("pointerup", e => {
+    if (!down) return;
+    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 600;
+    down = null;
+    if (still && onCamera(e)) window.shoot();          // a click shoots; a drag turns the camera
+  });
+  el.addEventListener("pointermove", e => { if (!e.buttons) stage.style.cursor = onCamera(e) ? "pointer" : "grab"; });
+  stage.addEventListener("keydown", e => { if (e.key === "Enter") window.shoot(); });
+}
 window.cam3d = {
   ready: false,
   snap() {                                // shutter dips, flash fires
