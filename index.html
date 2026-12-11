@@ -48,6 +48,9 @@
   .settings summary { cursor: pointer; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; text-align: center; padding: 6px; }
   .settings[open] summary { margin-bottom: 12px; }
   .has-cam3d #shoot { display: none; }
+  .dlab { display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px dashed var(--line); }
+  .dlab[hidden] { display: none; }
+  .dlab select.field { width: 100%; font: inherit; padding: 8px; background: var(--paper); color: var(--text); border: 1px solid var(--line); }
   .shootrow { display: flex; gap: 10px; align-items: stretch; justify-content: center; }
   #flip { display: none; align-items: center; justify-content: center; border-radius: 50%; width: 46px; min-height: 46px; padding: 0; background: var(--paper); }
   @media (pointer: coarse) { .has-cam3d #shoot { display: inline-block; } #flip { display: inline-flex; } }
@@ -242,6 +245,20 @@
           <label><input type="radio" name="style" id="style-booth" value="booth" checked>Silver</label>
           <label><input type="radio" name="style" id="style-news" value="news">Newsprint</label>
           <label><input type="radio" name="style" id="style-copy" value="copy">Photocopy</label>
+          <label><input type="radio" name="style" id="style-dither" value="dither">Dither</label>
+        </div>
+        <div class="dlab" id="dlab" hidden>
+          <label class="dial" for="dMethod">Dither method
+            <select class="field" id="dMethod"></select>
+          </label>
+          <label class="dial" for="dSize">Pixel size <output id="dSizeOut">2×</output>
+            <input type="range" id="dSize" min="0" max="6" step="1" value="1">
+          </label>
+          <div class="styles" role="radiogroup" aria-label="Colour mode">
+            <label><input type="radio" name="dcolor" value="bw" checked>B&amp;W</label>
+            <label><input type="radio" name="dcolor" value="rgb">RGB</label>
+            <label><input type="radio" name="dcolor" value="gameboy">Game Boy</label>
+          </div>
         </div>
         <div class="dials">
           <label class="dial" for="exposure">Exposure
@@ -331,8 +348,67 @@ const STYLES = {
   booth:   { name: "BOOTH",     ink: [20, 18, 17], paper: [240, 237, 229] },
   news:    { name: "NEWSPRINT", ink: [26, 24, 22], paper: [235, 230, 216] },
   receipt: { name: "THERMAL",   ink: [22, 22, 24], paper: [247, 247, 244] },
-  copy:    { name: "PHOTOCOPY", ink: [12, 12, 12], paper: [243, 243, 240] }
+  copy:    { name: "PHOTOCOPY", ink: [12, 12, 12], paper: [243, 243, 240] },
+  dither:  { name: "DITHER",    ink: [18, 18, 20], paper: [247, 247, 244] }
 };
+/* ---------- dither lab: error-diffusion and ordered dithering with a choice of pixel size and colour ---------- */
+const DITHERS = {                                   // [dx, dy, weight] lists and their divisors
+  fs:       { name: "Floyd-Steinberg",     div: 16, k: [[1,0,7],[-1,1,3],[0,1,5],[1,1,1]] },
+  jjn:      { name: "Jarvis-Judice-Ninke", div: 48, k: [[1,0,7],[2,0,5],[-2,1,3],[-1,1,5],[0,1,7],[1,1,5],[2,1,3],[-2,2,1],[-1,2,3],[0,2,5],[1,2,3],[2,2,1]] },
+  atkinson: { name: "Atkinson",            div: 8,  k: [[1,0,1],[2,0,1],[-1,1,1],[0,1,1],[1,1,1],[0,2,1]] },
+  stucki:   { name: "Stucki",              div: 42, k: [[1,0,8],[2,0,4],[-2,1,2],[-1,1,4],[0,1,8],[1,1,4],[2,1,2],[-2,2,1],[-1,2,2],[0,2,4],[1,2,2],[2,2,1]] },
+  burkes:   { name: "Burkes",              div: 32, k: [[1,0,8],[2,0,4],[-2,1,2],[-1,1,4],[0,1,8],[1,1,4],[2,1,2]] },
+  bayer:    { name: "Bayer",               bayer: [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5] }
+};
+const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
+const dith = { method: "fs", size: 2, color: "bw" };
+try { Object.assign(dith, JSON.parse(localStorage.getItem("da1-booth-dither") || "{}")); } catch {}
+if (!DITHERS[dith.method]) dith.method = "fs";
+const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
+function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
+  const m = DITHERS[dith.method], top = levels - 1;
+  if (m.bayer) {
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const t = (m.bayer[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+      const v = Math.round(buf[i] * top + t); buf[i] = (v < 0 ? 0 : v > top ? top : v) / top;
+    }
+    return;
+  }
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    const old = buf[i]; let q = Math.round(old * top); q = (q < 0 ? 0 : q > top ? top : q) / top;
+    buf[i] = q;
+    const err = (old - q) / m.div;
+    for (const [dx, dy, wt] of m.k) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < w && ny < h) buf[ny * w + nx] += err * wt;
+    }
+  }
+}
+function renderDither(o) {
+  const sz = dith.size, w = Math.max(1, Math.round(W / sz)), h = Math.max(1, Math.round(H / sz)), n = w * h;
+  dcan.width = w; dcan.height = h;
+  dctx.imageSmoothingQuality = "high"; dctx.drawImage(src, 0, 0, w, h);
+  const d = dctx.getImageData(0, 0, w, h).data;
+  const chans = dith.color === "rgb" ? 3 : 1, bufs = [];
+  for (let c = 0; c < chans; c++) {
+    const b = new Float32Array(n);
+    if (chans === 3) for (let i = 0; i < n; i++) b[i] = lut[d[i * 4 + c]];
+    else for (let i = 0; i < n; i++) b[i] = lut[(d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8];
+    quantize(b, w, h, dith.color === "gameboy" ? 4 : 2);
+    bufs.push(b);
+  }
+  const ink = STYLES.dither.ink, pap = STYLES.dither.paper;
+  for (let y = 0, j = 0; y < H; y++) {
+    const sy = Math.min(h - 1, (y * h / H) | 0) * w;
+    for (let x = 0; x < W; x++, j += 4) {
+      const i = sy + Math.min(w - 1, (x * w / W) | 0);
+      if (chans === 3) { o[j] = bufs[0][i] * 255; o[j + 1] = bufs[1][i] * 255; o[j + 2] = bufs[2][i] * 255; }
+      else if (dith.color === "gameboy") { const g = GB[Math.round(bufs[0][i] * 3)]; o[j] = g[0]; o[j + 1] = g[1]; o[j + 2] = g[2]; }
+      else { const v = bufs[0][i]; o[j] = ink[0] + (pap[0] - ink[0]) * v; o[j + 1] = ink[1] + (pap[1] - ink[1]) * v; o[j + 2] = ink[2] + (pap[2] - ink[2]) * v; }
+      o[j + 3] = 255;
+    }
+  }
+}
 const state = { style: "booth", exposure: 0, contrast: 1.25, source: null, photo: null, busy: false };
 
 const $ = id => document.getElementById(id);
@@ -423,7 +499,8 @@ function render() {
   const pr = st.paper[0] - ir, pg = st.paper[1] - ig, pb = st.paper[2] - ib;
   let k = (Math.random() * N) | 0;
 
-  if (state.style === "booth") {
+  if (state.style === "dither") renderDither(o);
+  else if (state.style === "booth") {
     // silver print: vignette, film grain, slightly lifted blacks
     for (let i = 0, j = 0; i < N; i++, j += 4) {
       if (++k >= N) k = 0;
@@ -564,7 +641,23 @@ $("fileIn").addEventListener("change", async e => {
 });
 
 /* ---------- controls ---------- */
-document.querySelectorAll("input[name=style]").forEach(r => r.addEventListener("change", () => { state.style = r.value; render(); }));
+try { const sv = localStorage.getItem("da1-booth-style"); if (sv && STYLES[sv]) { state.style = sv; $("style-" + sv).checked = true; } } catch {}
+const saveDither = () => { try { localStorage.setItem("da1-booth-dither", JSON.stringify(dith)); } catch {} };
+function paintDither() {
+  $("dlab").hidden = state.style !== "dither";
+  $("dMethod").value = dith.method;
+  $("dSize").value = Math.round(Math.log2(dith.size)); $("dSizeOut").textContent = dith.size + "×";
+  document.querySelectorAll("input[name=dcolor]").forEach(r => { r.checked = r.value === dith.color; });
+}
+for (const id in DITHERS) $("dMethod").add(new Option(DITHERS[id].name, id));
+paintDither();
+document.querySelectorAll("input[name=style]").forEach(r => r.addEventListener("change", () => {
+  state.style = r.value; try { localStorage.setItem("da1-booth-style", r.value); } catch {}
+  paintDither(); render();
+}));
+$("dMethod").addEventListener("change", e => { dith.method = e.target.value; saveDither(); render(); });
+$("dSize").addEventListener("input", e => { dith.size = 2 ** +e.target.value; $("dSizeOut").textContent = dith.size + "×"; saveDither(); render(); });
+document.querySelectorAll("input[name=dcolor]").forEach(r => r.addEventListener("change", () => { dith.color = r.value; saveDither(); render(); }));
 $("exposure").addEventListener("input", e => { state.exposure = +e.target.value; buildLut(); render(); });
 $("contrast").addEventListener("input", e => { state.contrast = +e.target.value; buildLut(); render(); });
 
