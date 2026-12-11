@@ -48,6 +48,17 @@
   .settings summary { cursor: pointer; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; text-align: center; padding: 6px; }
   .settings[open] summary { margin-bottom: 12px; }
   .has-cam3d #shoot { display: none; }
+  .ditherbtn { border-radius: 999px; padding: 8px 18px; }
+  .ditherbtn[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .dbar { display: flex; gap: 16px; align-items: center; padding: 14px; border: 1px solid var(--line); background: var(--paper); max-width: 100%; }
+  .dbar[hidden] { display: none; }
+  .dbar canvas { width: 120px; height: 150px; flex: none; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
+  .dctl { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .dinfo { margin: 0 0 2px; font-weight: 500; color: var(--ink); }
+  .drow { display: flex; align-items: center; gap: 8px; }
+  .drow span { flex: 1; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; min-width: 110px; }
+  .drow .ghost { min-width: 44px; min-height: 40px; background: var(--room); }
+  @media (pointer: coarse) { .dkeys { display: none; } }
   .dlab { display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px dashed var(--line); }
   .dlab[hidden] { display: none; }
   .dlab select.field { width: 100%; font: inherit; padding: 8px; background: var(--paper); color: var(--text); border: 1px solid var(--line); }
@@ -235,6 +246,18 @@
     <div class="models" id="models" role="radiogroup" aria-label="Camera model" hidden>
       <label><input type="radio" name="model" id="model-neon" value="neon" checked><span class="sw sw-neon"></span>Neon</label>
       <label><input type="radio" name="model" id="model-clear" value="clear"><span class="sw sw-clear"></span>Clear</label>
+    </div>
+
+    <button class="ghost ditherbtn" id="ditherBtn" type="button" aria-pressed="false">Dither it</button>
+    <div class="dbar" id="dbar" hidden>
+      <canvas id="dprev" width="200" height="250" aria-label="Live dither preview"></canvas>
+      <div class="dctl">
+        <p class="dinfo" id="dinfo" role="status">Floyd-Steinberg | 2× | B&amp;W</p>
+        <div class="drow"><span>Dither method</span><button class="ghost" id="dPrev" type="button" aria-label="Previous dither method">◀</button><button class="ghost" id="dNext" type="button" aria-label="Next dither method">▶</button></div>
+        <div class="drow"><span>Pixel density</span><button class="ghost" id="dDown" type="button" aria-label="Smaller pixels">▼</button><button class="ghost" id="dUp" type="button" aria-label="Bigger pixels">▲</button></div>
+        <div class="drow"><span>Colour mode</span><button class="ghost" id="dColor" type="button">B&amp;W</button></div>
+        <p class="hint dkeys">Arrow keys work too: left / right method, up / down density.</p>
+      </div>
     </div>
 
     <details class="settings">
@@ -643,21 +666,61 @@ $("fileIn").addEventListener("change", async e => {
 /* ---------- controls ---------- */
 try { const sv = localStorage.getItem("da1-booth-style"); if (sv && STYLES[sv]) { state.style = sv; $("style-" + sv).checked = true; } } catch {}
 const saveDither = () => { try { localStorage.setItem("da1-booth-dither", JSON.stringify(dith)); } catch {} };
-function paintDither() {
+let paintDither = function () {
   $("dlab").hidden = state.style !== "dither";
   $("dMethod").value = dith.method;
   $("dSize").value = Math.round(Math.log2(dith.size)); $("dSizeOut").textContent = dith.size + "×";
   document.querySelectorAll("input[name=dcolor]").forEach(r => { r.checked = r.value === dith.color; });
 }
 for (const id in DITHERS) $("dMethod").add(new Option(DITHERS[id].name, id));
-paintDither();
-document.querySelectorAll("input[name=style]").forEach(r => r.addEventListener("change", () => {
-  state.style = r.value; try { localStorage.setItem("da1-booth-style", r.value); } catch {}
+const D_IDS = Object.keys(DITHERS), D_COLORS = ["bw", "rgb", "gameboy"], D_COLOR_NAMES = { bw: "B&W", rgb: "RGB", gameboy: "Game Boy" };
+let prevStyle = "booth";
+const paintDitherSettings = paintDither;
+paintDither = function () {
+  paintDitherSettings();
+  const on = state.style === "dither";
+  $("ditherBtn").setAttribute("aria-pressed", on); $("ditherBtn").textContent = on ? "Dither it: on" : "Dither it";
+  $("dbar").hidden = !on;
+  $("dinfo").textContent = DITHERS[dith.method].name + " | " + dith.size + "× | " + D_COLOR_NAMES[dith.color];
+  $("dColor").textContent = D_COLOR_NAMES[dith.color];
+  drawPreview();
+};
+function drawPreview() {
+  if (state.style !== "dither" || state.busy || !state.source) return;
+  render();
+  const pc = $("dprev").getContext("2d"); pc.imageSmoothingEnabled = dith.size < 4; pc.drawImage($("view"), 0, 0, 200, 250);
+}
+setInterval(() => { if (state.source === "camera" && !document.hidden) drawPreview(); }, 160);   // live preview while Dither it is on
+function setStyle(v) {
+  if (v !== "dither") prevStyle = v; else if (state.style !== "dither") prevStyle = state.style;
+  state.style = v; $("style-" + v).checked = true;
+  try { localStorage.setItem("da1-booth-style", v); } catch {}
   paintDither(); render();
-}));
-$("dMethod").addEventListener("change", e => { dith.method = e.target.value; saveDither(); render(); });
-$("dSize").addEventListener("input", e => { dith.size = 2 ** +e.target.value; $("dSizeOut").textContent = dith.size + "×"; saveDither(); render(); });
-document.querySelectorAll("input[name=dcolor]").forEach(r => r.addEventListener("change", () => { dith.color = r.value; saveDither(); render(); }));
+}
+function stepDither(what, dir) {
+  if (what === "method") dith.method = D_IDS[(D_IDS.indexOf(dith.method) + dir + D_IDS.length) % D_IDS.length];
+  if (what === "size") { let e = Math.round(Math.log2(dith.size)) + dir; e = e > 6 ? 0 : e < 0 ? 6 : e; dith.size = 2 ** e; }
+  if (what === "color") dith.color = D_COLORS[(D_COLORS.indexOf(dith.color) + 1) % 3];
+  saveDither(); paintDither();
+}
+$("ditherBtn").addEventListener("click", () => setStyle(state.style === "dither" ? prevStyle : "dither"));
+$("dPrev").addEventListener("click", () => stepDither("method", -1));
+$("dNext").addEventListener("click", () => stepDither("method", 1));
+$("dUp").addEventListener("click", () => stepDither("size", 1));
+$("dDown").addEventListener("click", () => stepDither("size", -1));
+$("dColor").addEventListener("click", () => stepDither("color"));
+$("dprev").addEventListener("click", () => stepDither("color"));
+document.addEventListener("keydown", e => {
+  if (state.style !== "dither" || $("viewer").open || $("signin").open || $("rollView").open) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const m = { ArrowLeft: ["method", -1], ArrowRight: ["method", 1], ArrowUp: ["size", 1], ArrowDown: ["size", -1] }[e.key];
+  if (m) { e.preventDefault(); stepDither(m[0], m[1]); }
+});
+paintDither();
+document.querySelectorAll("input[name=style]").forEach(r => r.addEventListener("change", () => setStyle(r.value)));
+$("dMethod").addEventListener("change", e => { dith.method = e.target.value; saveDither(); paintDither(); });
+$("dSize").addEventListener("input", e => { dith.size = 2 ** +e.target.value; $("dSizeOut").textContent = dith.size + "×"; saveDither(); paintDither(); });
+document.querySelectorAll("input[name=dcolor]").forEach(r => r.addEventListener("change", () => { dith.color = r.value; saveDither(); paintDither(); }));
 $("exposure").addEventListener("input", e => { state.exposure = +e.target.value; buildLut(); render(); });
 $("contrast").addEventListener("input", e => { state.contrast = +e.target.value; buildLut(); render(); });
 
