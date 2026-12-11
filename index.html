@@ -139,23 +139,34 @@
   kbd { border: 1px solid var(--line); padding: 0 5px; font-family: var(--mono); }
 
   .tray header .count-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
-  .prints {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 26px 22px; padding: 8px 4px 24px; align-content: start;
-  }
-  .print {
-    padding: 0; border: 0; background: none; cursor: pointer; display: block;
-    transform: rotate(var(--tilt, 0deg)); transition: transform .2s ease;
-    filter: drop-shadow(0 6px 10px rgba(0,0,0,.22));
-  }
-  .print:hover, .print:focus-visible { transform: rotate(0deg) scale(1.03); }
+  .rollwrap { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 8px 0 28px; }
+  .rollwrap[hidden], .scrolls[hidden], .tear[hidden] { display: none; }
+  .spool { width: min(100%, 380px); height: 26px; border-radius: 13px; position: relative; z-index: 1;
+    background: linear-gradient(#fdfdfb, #d9d8d2 45%, #b9b8b1 80%, #cfcec8); box-shadow: 0 6px 10px rgba(0,0,0,.25); }
+  .strip { width: min(92%, 340px); background: var(--paper); margin-top: -10px; padding-top: 16px; display: flex; flex-direction: column;
+    filter: drop-shadow(0 10px 16px rgba(0,0,0,.2));
+    --t: 9px; -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat, conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) bottom / var(--t) 6px repeat-x;
+    mask: linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat, conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) bottom / var(--t) 6px repeat-x; padding-bottom: 14px; }
+  .print { padding: 0; border: 0; background: none; cursor: pointer; display: block; width: 100%; border-bottom: 1px dashed rgba(0,0,0,.14); }
+  .print:last-child { border-bottom: 0; }
   .print img { display: block; width: 100%; height: auto; }
-  .print.developing { animation: drop .7s cubic-bezier(.2,.8,.2,1); }
-  @keyframes develop {
-    0% { filter: brightness(2.6) contrast(.15); }
-    100% { filter: none; }
-  }
-  @keyframes drop { from { transform: translateY(-40px) rotate(0deg); opacity: 0; } }
+  .print.developing { animation: feed .9s steps(14, end); overflow: hidden; }
+  @keyframes feed { from { max-height: 0; } to { max-height: 520px; } }
+  .tear { margin-top: 18px; }
+  .scrolls { margin-top: 8px; }
+  .scrolls h3 { font-family: var(--display); font-size: 15px; margin: 0 0 12px; }
+  .scrolls .list { display: flex; flex-wrap: wrap; gap: 18px; }
+  .scroll { border: 0; background: none; padding: 0; cursor: pointer; width: 96px; text-align: center; color: var(--text); font: inherit; font-size: 11px; }
+  .scroll .tube { display: block; width: 96px; height: 20px; border-radius: 10px; background: linear-gradient(#fdfdfb, #d9d8d2 45%, #b9b8b1 80%, #cfcec8); box-shadow: 0 4px 7px rgba(0,0,0,.22); position: relative; z-index: 1; }
+  .scroll .tail { display: block; width: 82px; height: 74px; margin: -8px auto 6px; overflow: hidden; background: var(--paper); filter: drop-shadow(0 5px 7px rgba(0,0,0,.2));
+    -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 5px) no-repeat, conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) bottom / 8px 5px repeat-x;
+    mask: linear-gradient(#000 0 0) top / 100% calc(100% - 5px) no-repeat, conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) bottom / 8px 5px repeat-x; }
+  .scroll .tail img { width: 100%; display: block; margin-top: 8px; }
+  .scroll:hover .tail, .scroll:focus-visible .tail { height: 84px; }
+  #rollView { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; background: var(--room); overflow-y: auto; overscroll-behavior: contain; }
+  #rollView .bar { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: color-mix(in srgb, var(--room) 88%, transparent); backdrop-filter: blur(6px); }
+  #rollView .bar strong { font-family: var(--display); }
+  #rollView .rollwrap { padding-bottom: 80px; }
   .none { color: var(--muted); border: 1px dashed var(--line); padding: 28px 20px; max-width: 46ch; }
   .none p { margin: 0; }
 
@@ -256,13 +267,26 @@
       </div>
     </header>
     <p class="hint" id="cloudMsg" role="status">Prints are saved on this computer only.</p>
-    <div class="none" id="none"><p>No prints yet. Your pictures land here after each shot and stay until you delete them.</p></div>
-    <div class="prints" id="prints"></div>
+    <div class="none" id="none"><p>No prints yet. Your pictures feed onto a paper roll here after each shot. Tear the roll off to save it as a scroll.</p></div>
+    <div class="rollwrap" id="rollwrap" hidden>
+      <div class="spool" aria-hidden="true"></div>
+      <div class="strip" id="prints"></div>
+      <button class="ghost tear" id="tear" type="button">Tear off this roll and save it</button>
+    </div>
+    <div class="scrolls" id="scrolls" hidden>
+      <h3>Saved scrolls</h3>
+      <div class="list" id="scrollList"></div>
+    </div>
   </section>
 </div>
 <div class="offscreen" id="offscreen" aria-hidden="true"><canvas id="view" width="800" height="1000"></canvas></div>
 <div class="flash" id="flash"></div>
 <input type="file" id="fileIn" accept="image/*" hidden>
+
+<dialog id="rollView" aria-label="Saved scroll">
+  <div class="bar"><strong id="rollTitle">Scroll</strong><button class="ghost" id="rollClose" type="button">Close</button></div>
+  <div class="rollwrap"><div class="spool" aria-hidden="true"></div><div class="strip" id="rollStrip"></div></div>
+</dialog>
 
 <dialog id="viewer" aria-label="Print">
   <div class="sheet">
@@ -587,22 +611,71 @@ function setCount() {
   $("archiveCount").textContent = total + (total === 1 ? " print" : " prints") + (online ? " · " + online + " online" : "");
   $("none").hidden = total > 0;
 }
-function addThumb(rec, fresh) {
-  const url = URL.createObjectURL(rec.blob); urls.set(rec.id, url); recs.set(rec.id, rec);
+let curRoll = 1;
+try { curRoll = +localStorage.getItem("da1-booth-roll") || 1; } catch {}
+const rollOf = r => r.roll || 1;
+function printEl(rec, fresh) {
   const b = document.createElement("button");
   b.type = "button"; b.className = "print" + (fresh ? " developing" : "");
   b.dataset.id = rec.id;
   const img = document.createElement("img");
-  img.src = url; img.alt = "Print number " + rec.no + (rec.caption ? ", " + rec.caption : "");
+  img.src = urls.get(rec.id); img.alt = "Print number " + rec.no + (rec.caption ? ", " + rec.caption : "");
   b.appendChild(img);
   b.addEventListener("click", () => openViewer(rec));
-  if (fresh) $("prints").prepend(b); else $("prints").appendChild(b);
+  return b;
 }
+function addThumb(rec, fresh) {
+  urls.set(rec.id, URL.createObjectURL(rec.blob)); recs.set(rec.id, rec);
+  if (rollOf(rec) > curRoll) curRoll = rollOf(rec);
+  if (fresh) { $("prints").prepend(printEl(rec, true)); paintRolls(); }
+}
+function paintRolls() {                     // the roll in the camera, then the torn-off scrolls
+  const all = [...recs.values()].sort((a, b) => b.id - a.id);
+  const live = all.filter(r => rollOf(r) === curRoll);
+  if ($("prints").children.length !== live.length) { $("prints").textContent = ""; live.forEach(r => $("prints").appendChild(printEl(r, false))); }
+  $("rollwrap").hidden = live.length === 0;
+  const torn = new Map();
+  all.forEach(r => { if (rollOf(r) !== curRoll) { if (!torn.has(rollOf(r))) torn.set(rollOf(r), []); torn.get(rollOf(r)).push(r); } });
+  $("scrollList").textContent = "";
+  [...torn.keys()].sort((a, b) => b - a).forEach(n => {
+    const list = torn.get(n), b = document.createElement("button");
+    b.type = "button"; b.className = "scroll";
+    const day = new Date(list[list.length - 1].id).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    b.innerHTML = '<span class="tube"></span><span class="tail"><img alt=""></span>';
+    b.querySelector("img").src = urls.get(list[0].id);
+    b.append(day + " · " + list.length + (list.length === 1 ? " print" : " prints"));
+    b.setAttribute("aria-label", "Open scroll from " + day + ", " + list.length + " prints");
+    b.addEventListener("click", () => openRoll(n));
+    $("scrollList").appendChild(b);
+  });
+  $("scrolls").hidden = torn.size === 0;
+}
+let openRollNo = null;
+function openRoll(n) {
+  openRollNo = n;
+  const list = [...recs.values()].filter(r => rollOf(r) === n).sort((a, b) => b.id - a.id);
+  if (!list.length) { $("rollView").close(); return; }
+  $("rollTitle").textContent = new Date(list[list.length - 1].id).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) + " · " + list.length + (list.length === 1 ? " print" : " prints");
+  $("rollStrip").textContent = ""; list.forEach(r => $("rollStrip").appendChild(printEl(r, false)));
+  if (!$("rollView").open) { $("rollView").showModal(); $("rollView").scrollTop = 0; }
+}
+$("rollClose").addEventListener("click", () => $("rollView").close());
+$("rollView").addEventListener("close", () => { openRollNo = null; });
+$("tear").addEventListener("click", () => {
+  const strip = $("prints");
+  strip.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(40px) rotate(-3deg)", opacity: 0 }], { duration: 380, easing: "ease-in" }).onfinish = () => {
+    curRoll++;
+    try { localStorage.setItem("da1-booth-roll", curRoll); } catch {}
+    paintRolls();
+    say("Roll torn off and saved as a scroll. The next picture starts a new roll.");
+  };
+});
 async function renderAll() {
   urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); recs.clear();
   $("prints").textContent = "";
   (await Archive.list()).forEach(r => addThumb(r, false));
-  setCount();
+  try { localStorage.setItem("da1-booth-roll", curRoll); } catch {}
+  paintRolls(); setCount();
 }
 function openViewer(rec) {
   current = rec;
@@ -636,9 +709,10 @@ $("del").addEventListener("click", async () => {
     if (a.error || b.error) { $("del").textContent = "Could not delete online. Try again"; return; }
   }
   await Archive.remove(current.id);
-  const el = document.querySelector('.print[data-id="' + current.id + '"]'); if (el) el.remove();
+  document.querySelectorAll('.print[data-id="' + current.id + '"]').forEach(el => el.remove());
   URL.revokeObjectURL(urls.get(current.id)); urls.delete(current.id); recs.delete(current.id);
-  setCount(); $("viewer").close();
+  setCount(); paintRolls(); $("viewer").close();
+  if (openRollNo !== null) openRoll(openRollNo);
 });
 
 /* ---------- online archive (Supabase, private to the signed-in person) ---------- */
@@ -659,7 +733,7 @@ async function uploadRec(rec) {
   const path = user.id + "/" + rec.id + ".png";
   const up = await sb.storage.from(BUCKET).upload(path, rec.blob, { contentType: "image/png" });
   if (up.error && !/exist|duplicate/i.test(up.error.message || "")) throw up.error;
-  const ins = await sb.from("booth_prints").insert({ id: rec.id, no: rec.no, caption: rec.caption, style: rec.style, path });
+  const ins = await sb.from("booth_prints").insert({ id: rec.id, no: rec.no, caption: rec.caption, style: rec.style, path, roll: rec.roll || 1 });
   if (ins.error && ins.error.code !== "23505") throw ins.error;
   rec.cloud = user.id;
   await Archive.add(rec);
@@ -669,7 +743,7 @@ async function sync() {
   if (!sb || !user || syncing) return;
   syncing = true; cloudMsg("Syncing with your online archive…");
   try {
-    const { data: rows, error } = await sb.from("booth_prints").select("id,no,caption,style,path").order("id");
+    const { data: rows, error } = await sb.from("booth_prints").select("id,no,caption,style,path,roll").order("id");
     if (error) throw error;
     const remote = new Set(rows.map(r => Number(r.id)));
     const local = await Archive.list(), have = new Set(local.map(r => r.id));
@@ -683,7 +757,7 @@ async function sync() {
       if (have.has(Number(r.id))) continue;
       const dl = await sb.storage.from(BUCKET).download(r.path);
       if (dl.error) continue;
-      await Archive.add({ id: Number(r.id), no: r.no, caption: r.caption, style: r.style, blob: dl.data, cloud: user.id });
+      await Archive.add({ id: Number(r.id), no: r.no, caption: r.caption, style: r.style, roll: r.roll || 1, blob: dl.data, cloud: user.id });
     }
     try { if (maxNo > (+localStorage.getItem("silver-booth-no") || 0)) localStorage.setItem("silver-booth-no", maxNo); } catch {}
     await renderAll();
@@ -823,7 +897,7 @@ async function shoot() {
     say("Printing…");
     const when = new Date(), no = nextNo(), caption = $("caption").value.trim();
     const blob = await compose(caption, no, when);
-    const rec = { id: when.getTime(), no, caption, style: state.style, blob };
+    const rec = { id: when.getTime(), no, caption, style: state.style, roll: curRoll, blob };
     const saved = Archive.add(rec).catch(() => {});      // saving never holds up the print
     const sent = user ? saved.then(() => uploadRec(rec)).then(() => true, () => false) : null;
     await feedOut(blob);
