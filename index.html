@@ -1254,8 +1254,46 @@ const vfScreen = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.ShaderMateri
   fragmentShader: "uniform sampler2D map; varying vec2 vUv; void main(){ vec3 c = texture2D(map, vUv).rgb; float g = dot(c, vec3(.299,.587,.114)); g = clamp((g - .5) * 1.25 + .55, 0., 1.); gl_FragColor = vec4(vec3(g), .5); }"
 }), 0.31, 0.595, -0.02);
 vfScreen.scale.x = -1; vfScreen.visible = false;
+// with dithering on, the frame shows the dithered picture live, using the chosen method, pixel size and colour
+const vfCan = document.createElement("canvas"), vfCtx = vfCan.getContext("2d", { willReadFrequently: true });
+const vfDTex = new THREE.CanvasTexture(vfCan); vfDTex.colorSpace = THREE.SRGBColorSpace;
+vfDTex.magFilter = vfDTex.minFilter = THREE.NearestFilter; vfDTex.generateMipmaps = false;
+const vfDither = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.MeshBasicMaterial({ map: vfDTex, side: THREE.DoubleSide, toneMapped: false }), 0.31, 0.595, -0.02);
+vfDither.visible = false;
+let vfLast = 0;
+function vfDraw() {
+  const now = performance.now();
+  if (now - vfLast < 80) return;
+  vfLast = now;
+  const w = Math.max(6, Math.min(160, Math.round(256 / dith.size))), h = Math.max(3, Math.round(w * VF_H / VF_W));
+  if (vfCan.width !== w || vfCan.height !== h) { vfCan.width = w; vfCan.height = h; }
+  const vw = vfVideo.videoWidth, vh = vfVideo.videoHeight, k = (vw / vh) / (VF_W / VF_H);
+  const sw = k > 1 ? vw / k : vw, sh = k > 1 ? vh : vh * k;
+  vfCtx.drawImage(vfVideo, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+  const img = vfCtx.getImageData(0, 0, w, h), d = img.data, n = w * h;
+  const rgb = dith.color === "rgb", gb = dith.color === "gameboy", chans = rgb ? 3 : 1, bufs = [];
+  const tone = v => { v = (v / 255 - 0.5) * 1.25 + 0.55; return v < 0 ? 0 : v > 1 ? 1 : v; };
+  for (let c = 0; c < chans; c++) {
+    const b = new Float32Array(n);
+    if (rgb) for (let i = 0; i < n; i++) b[i] = tone(d[i * 4 + c]);
+    else for (let i = 0; i < n; i++) b[i] = tone((d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8);
+    quantize(b, w, h, gb ? 4 : 2);
+    bufs.push(b);
+  }
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    if (rgb) { d[j] = bufs[0][i] * 255; d[j + 1] = bufs[1][i] * 255; d[j + 2] = bufs[2][i] * 255; }
+    else if (gb) { const g = GB[Math.round(bufs[0][i] * 3)]; d[j] = g[0]; d[j + 1] = g[1]; d[j + 2] = g[2]; }
+    else { const v = bufs[0][i] ? 244 : 20; d[j] = d[j + 1] = d[j + 2] = v; }
+    d[j + 3] = 255;
+  }
+  vfCtx.putImageData(img, 0, 0);
+  vfDTex.needsUpdate = true;
+}
 function vfUpdate() {
   const live = !!vfVideo.srcObject && vfVideo.readyState >= 2 && vfVideo.videoWidth > 0;
+  const dOn = live && state.style === "dither";
+  vfDither.visible = dOn; vfDither.scale.x = state.facing === "environment" ? 1 : -1;
+  if (dOn) { vfScreen.visible = false; try { vfDraw(); } catch {} return; }
   vfScreen.visible = live;
   vfScreen.scale.x = state.facing === "environment" ? 1 : -1;
   if (!live) return;
