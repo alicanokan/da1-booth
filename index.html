@@ -313,7 +313,8 @@ const half = document.createElement("canvas"); half.width = 576; half.height = 7
 const hctx = half.getContext("2d", { willReadFrequently: true });
 const low = document.createElement("canvas"); low.width = W / 4; low.height = H / 4;
 const lctx = low.getContext("2d", { willReadFrequently: true });
-const video = document.createElement("video"); video.playsInline = true; video.muted = true;
+const video = document.createElement("video"); video.playsInline = true; video.muted = true; video.autoplay = true;
+video.setAttribute("playsinline", ""); video.setAttribute("muted", "");
 $("offscreen").appendChild(video);          // kept in the page so every browser keeps decoding frames
 const say = t => { $("emptyText").textContent = t; };
 
@@ -478,9 +479,11 @@ function setReady(label) {
   $("lamp").classList.toggle("on", state.source === "camera");
   $("statusText").textContent = label;
 }
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    say("This browser cannot reach the camera on this page. Open Print settings to print a photo instead.");
+    state.camFailed = true;
+    say(TOUCH ? "The live camera is not available in this browser. Tap the camera to take the picture with your phone's camera instead." : "This browser cannot reach the camera on this page. Open Print settings to print a photo instead.");
     return;
   }
   say("Waiting for the camera. Your browser may ask for permission.");
@@ -488,10 +491,12 @@ async function startCamera() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 }, facingMode: "user" }, audio: false });
     video.srcObject = stream;
     await video.play();
-    state.source = "camera";
+    state.source = "camera"; state.camFailed = false;
     setReady("Camera ready");
     say("Click the camera to take a picture.");
   } catch (err) {
+    state.camFailed = true;
+    if (TOUCH) { say("The live camera is not available in this browser. Tap the camera to take the picture with your phone's camera instead."); return; }
     const blocked = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
     const missing = err && (err.name === "NotFoundError" || err.name === "OverconstrainedError");
     say(blocked
@@ -511,7 +516,9 @@ $("camBtn").addEventListener("click", startCamera);
 $("fileIn").addEventListener("change", async e => {
   const f = e.target.files[0];
   if (!f) return;
-  try { usePhoto(await createImageBitmap(f)); }
+  const auto = state.autoPrint; state.autoPrint = false;
+  e.target.removeAttribute("capture");
+  try { usePhoto(await createImageBitmap(f)); if (auto) shoot().then(() => { state.source = null; state.photo = null; }); }
   catch { say("That file could not be read as a picture. Try a JPEG or PNG."); }
   e.target.value = "";
 });
@@ -754,6 +761,10 @@ async function feedOut(blob) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function shoot() {
   if (state.busy) return;
+  if (TOUCH && state.camFailed && state.source !== "photo") {   // phones without a live camera here: use the phone's own camera app
+    const fi = $("fileIn"); state.autoPrint = true; fi.setAttribute("capture", "user"); fi.click();
+    return;
+  }
   state.busy = true; $("shoot").disabled = true;
   try {
     if (!state.source) {                       // first click can also be the one that grants the camera
@@ -1056,13 +1067,17 @@ const clock = new THREE.Clock();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), view);
     return ray.intersectObject(body, true).length > 0 || (paper ? ray.intersectObject(paper, true).length > 0 : false);
   };
-  el.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
-  el.addEventListener("pointerup", e => {
+  let lastShot = 0;
+  const tryShoot = e => {                              // a click or tap shoots; a drag spins the camera
     if (!down) return;
-    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 600;
-    down = null;
-    if (still && onCamera(e)) window.shoot();          // a click shoots; a drag spins the camera
-  });
+    const slack = e.pointerType === "mouse" ? 6 : 18;  // fingers wobble more than a mouse
+    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < slack && performance.now() - down.t < 800;
+    if (!still || !onCamera(e) || performance.now() - lastShot < 400) return;
+    lastShot = performance.now(); window.shoot();
+  };
+  el.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  el.addEventListener("pointerup", tryShoot);
+  el.addEventListener("click", tryShoot);              // some touch browsers never deliver pointerup to a captured canvas
   el.addEventListener("pointermove", e => { if (!e.buttons) stage.style.cursor = onCamera(e) ? "pointer" : "grab"; });
   stage.addEventListener("keydown", e => { if (e.key === "Enter") window.shoot(); });
 }
