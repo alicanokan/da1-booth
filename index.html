@@ -48,6 +48,7 @@
   .settings summary { cursor: pointer; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; text-align: center; padding: 6px; }
   .settings[open] summary { margin-bottom: 12px; }
   .has-cam3d #shoot { display: none; }
+  @media (pointer: coarse) { .has-cam3d #shoot { display: inline-block; } }
   .coach { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; text-align: center; }
   .coach[hidden] { display: none; }
   .coach .ping { position: relative; width: 72px; height: 72px; display: grid; place-items: center; }
@@ -545,14 +546,36 @@ const Archive = {
     return new Promise((res, rej) => {
       const t = this.db.transaction("prints", mode), rq = fn(t.objectStore("prints"));
       t.oncomplete = () => res(rq && rq.result); t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error || new Error("aborted"));
+      setTimeout(() => rej(new Error("storage timed out")), 4000);   // some Safari versions never answer
     });
   },
   async list() {
-    const all = this.db ? await this.tx("readonly", s => s.getAll()) : this.mem.slice();
+    let all = this.mem.slice();
+    if (this.db) try {
+      const have = new Set(all.map(r => r.id));
+      for (const r of await this.tx("readonly", s => s.getAll())) {
+        if (have.has(r.id)) continue;
+        if (!r.blob && r.buf) r.blob = new Blob([r.buf], { type: "image/png" });
+        if (r.blob) all.push(r);
+      }
+    } catch {}
     return all.sort((a, b) => b.id - a.id);
   },
-  async add(rec) { if (this.db) await this.tx("readwrite", s => s.put(rec)); else this.mem.push(rec); },
-  async remove(id) { if (this.db) await this.tx("readwrite", s => s.delete(id)); else this.mem = this.mem.filter(r => r.id !== id); }
+  async add(rec) {
+    if (this.db) {
+      try { await this.tx("readwrite", s => s.put(rec)); return; } catch {}
+      try {                                              // iPhone Safari can refuse to store image blobs: store the raw bytes instead
+        const buf = await rec.blob.arrayBuffer(), flat = { ...rec, buf }; delete flat.blob;
+        await this.tx("readwrite", s => s.put(flat)); return;
+      } catch {}
+    }
+    this.mem = this.mem.filter(r => r.id !== rec.id); this.mem.push(rec);   // last resort: keep it until the page closes
+  },
+  async remove(id) {
+    this.mem = this.mem.filter(r => r.id !== id);
+    if (this.db) try { await this.tx("readwrite", s => s.delete(id)); } catch {}
+  }
 };
 
 const urls = new Map(), recs = new Map();
@@ -738,9 +761,11 @@ async function compose(caption, no, when) {
   return new Promise(res => c.toBlob(res, "image/png"));
 }
 // the strip feeds out of the slot under the viewfinder in printer steps, then is torn off into the archive
+let feedErr = null;
 async function feedOut(blob) {
+  feedErr = null;
   if (window.cam3d && window.cam3d.ready) {
-    try { await window.cam3d.print(blob); } catch {}
+    try { await window.cam3d.print(blob); } catch (err) { feedErr = err; }
   }
   return;
   const feed = $("feed"), img = $("feedImg"), url = URL.createObjectURL(blob);
@@ -781,12 +806,16 @@ async function shoot() {
     const when = new Date(), no = nextNo(), caption = $("caption").value.trim();
     const blob = await compose(caption, no, when);
     const rec = { id: when.getTime(), no, caption, style: state.style, blob };
-    await Archive.add(rec);
-    const sent = user ? uploadRec(rec).then(() => true, () => false) : null;
+    const saved = Archive.add(rec).catch(() => {});      // saving never holds up the print
+    const sent = user ? saved.then(() => uploadRec(rec)).then(() => true, () => false) : null;
     await feedOut(blob);
+    await saved;
     addThumb(rec, true); setCount();
-    say(state.source === "photo" ? "Done. Click the camera to print it again." : "Click the camera for another.");
+    say(feedErr ? "The picture is saved in your archive below, but the camera could not show it printing (" + (feedErr.message || feedErr) + ")."
+      : state.source === "photo" ? "Done. Click the camera to print it again." : "Click the camera for another.");
     if (sent && !(await sent)) cloudMsg("That print did not upload. It is safe on this computer and will upload when you reload.");
+  } catch (err) {
+    say("The print did not come out (" + ((err && err.message) || err) + "). Tap the camera to try again.");
   } finally {
     state.busy = false; $("shoot").disabled = false;
   }
