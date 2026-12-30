@@ -1113,13 +1113,17 @@ try { $("coach").hidden = !!localStorage.getItem("da1-booth-onboarded"); } catch
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
-// The 3D camera, modelled on the real one: a flat square box split by a tear-bar slot, a lens in a
+// The 3D camera. The page loads models/da1.glb, a simplified look-alike made from the builders' own files:
+// outer surfaces only for the shell, coarse inner parts, not the engineering model.
+// If that file cannot load, it falls back to the camera drawn in code below, modelled on the real one: a flat square box split by a tear-bar slot, a lens in a
 // collar top right, shutter disc and flash switch on top, viewfinder and strap brackets as accents.
 // Neon is solid red with purple accents. Clear is a glass shell over a working mechanism.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 
 const stage = document.getElementById("stage");
 const LIFT = 0.42, D = 0.5, F = D / 2, Q = Math.PI / 2;   // body is 1 x 1 x D; LIFT leaves room for the hanging print
@@ -1248,6 +1252,7 @@ for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.024, 0.152, 0.22, 3, 0.00
 const vfVideo = document.querySelector("#offscreen video");
 const vfTex = new THREE.VideoTexture(vfVideo); vfTex.colorSpace = THREE.SRGBColorSpace;
 const VF_W = 0.224, VF_H = 0.11;
+let vfAspect = VF_W / VF_H;                             // the original model shows the live picture in its round lens instead
 const vfScreen = add(new THREE.PlaneGeometry(VF_W, VF_H), new THREE.ShaderMaterial({                // black and white, half see-through
   transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { map: { value: vfTex }, rep: { value: vfTex.repeat }, off: { value: vfTex.offset } },
   vertexShader: "uniform vec2 rep; uniform vec2 off; varying vec2 vUv; void main(){ vUv = uv * rep + off; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
@@ -1265,9 +1270,9 @@ function vfDraw() {
   const now = performance.now();
   if (now - vfLast < 80) return;
   vfLast = now;
-  const w = Math.max(6, Math.min(160, Math.round(256 / dith.size))), h = Math.max(3, Math.round(w * VF_H / VF_W));
+  const w = Math.max(6, Math.min(160, Math.round(256 / dith.size))), h = Math.max(3, Math.round(w / vfAspect));
   if (vfCan.width !== w || vfCan.height !== h) { vfCan.width = w; vfCan.height = h; }
-  const vw = vfVideo.videoWidth, vh = vfVideo.videoHeight, k = (vw / vh) / (VF_W / VF_H);
+  const vw = vfVideo.videoWidth, vh = vfVideo.videoHeight, k = (vw / vh) / vfAspect;
   const sw = k > 1 ? vw / k : vw, sh = k > 1 ? vh : vh * k;
   vfCtx.drawImage(vfVideo, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
   const img = vfCtx.getImageData(0, 0, w, h), d = img.data, n = w * h;
@@ -1297,7 +1302,7 @@ function vfUpdate() {
   vfScreen.visible = live;
   vfScreen.scale.x = state.facing === "environment" ? 1 : -1;
   if (!live) return;
-  const k = (vfVideo.videoWidth / vfVideo.videoHeight) / (VF_W / VF_H);      // crop the video to the frame's shape
+  const k = (vfVideo.videoWidth / vfVideo.videoHeight) / vfAspect;      // crop the video to the frame's shape
   if (k < 1) { vfTex.repeat.set(1, k); vfTex.offset.set(0, (1 - k) / 2); }
   else { vfTex.repeat.set(1 / k, 1); vfTex.offset.set((1 - 1 / k) / 2, 0); }
 }
@@ -1357,7 +1362,70 @@ put(new THREE.CylinderGeometry(0.07, 0.07, 0.78, 32), M(0x0f0f11, 0.25), 0, -0.4
 put(new THREE.CylinderGeometry(0.071, 0.071, 0.14, 32), M(0xd8d8d8, 0.4), -0.22, -0.405, -0.13, 0, 0, Q);
 for (const sx of [-1, 1]) for (const sy of [-1, 1]) put(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 16), chrome, sx * 0.44, sy * 0.44, F - 0.04, Q);
 
+// ----- the DA1 look-alike model: shell, lid, buttons, boards, printer mechanism and battery -----
+const real = new THREE.Group(); real.position.copy(body.position); real.visible = false; scene.add(real);
+let rig = body, hasReal = false, shutterObj = shutter, shutterY0 = 0.512, realRoller = null, realRoll = null, modelName = "neon";
+const realMats = {
+  body: shell, clear: shell,
+  black: M(0x0c0c0d, 0.45), plastic: M(0xdcdcd8, 0.55), steel: M(0xd6d6d8, 0.22, 1, { envMapIntensity: 1.2 }), darkmetal: M(0x2a2a2d, 0.35, 0.9),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x0a0c12, roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.8 }),
+  battery: M(0x8b97a8, 0.3, 0.7), cord: M(0xc0180f, 0.5), pcb: M(0x0e3b29, 0.5, 0.1), chip: M(0x141416, 0.4, 0.2)
+};
+const realFlash = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, emissive: 0xfff0c0, emissiveIntensity: 0, roughness: 0.2 });
+const realHead = new THREE.MeshStandardMaterial({ color: 0x3b3e43, roughness: 0.45, emissive: 0xff3b10, emissiveIntensity: 0 });
+const R_LX = 0.291, R_LY = 0.327, R_F = 0.2446, R_SLOT_Y = 0.154, R_SLOT_X = -0.011;   // measured on the original, in body widths
+function useReal(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = realMats[o.material.name] || realMats.plastic;
+    o.castShadow = o.receiveShadow = true;
+    if (o.material === shell) glassParts.push(o);
+  });
+  real.add(root);
+  const sh = root.getObjectByName("Shutter");
+  if (sh) { shutterObj = sh; shutterY0 = sh.position.y; }
+  const ro = root.getObjectByName("Roller");
+  if (ro && ro.isMesh) {                                 // spin it about its own axle
+    const c = new THREE.Box3().setFromObject(ro).getCenter(new THREE.Vector3());
+    ro.geometry.translate(-c.x, -c.y, -c.z); ro.position.add(c); realRoller = ro;
+  }
+  // lens: stepped barrel, glass and the live picture
+  const R = 0.082, z0 = R_F - 0.045;
+  add(lathe([[0, 0.002], [R * 0.3, 0.002], [R * 0.32, 0.008], [R * 0.5, 0.008], [R * 0.52, 0.014], [R * 0.7, 0.014], [R * 0.72, 0.02], [R * 0.88, 0.02], [R * 0.9, 0.03], [R, 0.03], [R, 0]]),
+    M(0x0d0d0f, 0.32, 0.55, { side: THREE.DoubleSide }), R_LX, R_LY, z0, Q, 0, 0, real);
+  add(new THREE.CircleGeometry(R * 0.3, 32), M(0x050506, 0.2, 0.2), R_LX, R_LY, z0 + 0.0025, 0, 0, 0, real);
+  const cap = add(new THREE.CircleGeometry(R, 48),
+    new THREE.MeshPhysicalMaterial({ color: 0x05060c, transparent: true, opacity: 0.4, roughness: 0, iridescence: 1, iridescenceIOR: 1.9, iridescenceThicknessRange: [180, 420], envMapIntensity: 2.2, clearcoat: 1, depthWrite: false }),
+    R_LX, R_LY, z0 + 0.034, 0, 0, 0, real);
+  cap.castShadow = false; cap.renderOrder = 2;
+  vfAspect = 1;
+  for (const m of [vfScreen, vfDither]) {
+    m.geometry.dispose(); m.geometry = new THREE.CircleGeometry(R * 0.96, 48);
+    real.add(m); m.position.set(R_LX, R_LY, z0 + 0.032); m.renderOrder = 1;
+  }
+  // flash window, print head glow and the paper roll behind the lid
+  add(new THREE.CircleGeometry(0.022, 24), realFlash, 0.149, 0.414, R_F + 0.0006, 0, 0, 0, real);
+  add(new THREE.BoxGeometry(0.66, 0.012, 0.02), realHead, R_SLOT_X, 0.125, 0.172, 0, 0, 0, real);
+  realRoll = new THREE.Group(); realRoll.position.set(R_SLOT_X, -0.132, 0.062); real.add(realRoll);
+  const paperMat = M(0xe9eaeb, 0.42, 0.15);
+  add(new THREE.CylinderGeometry(0.14, 0.14, 0.675, 56), paperMat, 0, 0, 0, 0, 0, Q, realRoll);
+  add(new THREE.BoxGeometry(0.675, 0.004, 0.012), M(0xb9bcc0, 0.5), 0, 0.14, 0, 0, 0, 0, realRoll);
+  add(new THREE.CylinderGeometry(0.04, 0.04, 0.68, 24), M(0x8d8f93, 0.5), 0, 0, 0, 0, 0, Q, realRoll);
+  slot.x = R_SLOT_X; slot.y = LIFT + 0.5 + R_SLOT_Y; slot.z = 0.238; slot.w = 0.68; clip.constant = slot.y;
+  body.visible = false; real.visible = true; rig = real; hasReal = true;
+  setModel(modelName);
+}
+const modelLoaded = new Promise(done => {                // show the stage once the model is in, or after 7 s with the drawn one
+  setTimeout(done, 7000);
+  try {
+    const draco = new DRACOLoader(); draco.setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
+    const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+    loader.load("models/da1.glb", g => { try { useReal(g.scene); } catch (err) { console.warn("DA1 model:", err); } done(); }, undefined, () => done());
+  } catch { done(); }
+});
+
 function setModel(name) {
+  modelName = name;
   const clear = name === "clear";
   shell.color.set(clear ? 0xffffff : 0xd60d08);
   shell.transmission = clear ? 1 : 0; shell.thickness = clear ? 0.05 : 0; shell.ior = 1.47;
@@ -1371,10 +1439,15 @@ function setModel(name) {
   seamMat.color.set(clear ? 0x9fb0ba : 0xa81515); ledMat.color.set(clear ? 0x2a2a2e : 0x7c1111);
   teethMat.color.set(clear ? 0x4a4f55 : 0x6e0d0d);
   logoMat.opacity = clear ? 0.75 : 1;
-  inside.visible = clear; rims.visible = clear;
+  inside.visible = clear && !hasReal; rims.visible = clear && !hasReal;
+  if (hasReal) {
+    shell.bumpScale = 0;                                 // the real clear one is frosted
+    shell.roughness = clear ? 0.13 : 0.46; shell.thickness = clear ? 0.03 : 0; shell.clearcoat = clear ? 0.6 : 0;
+    shell.side = clear ? THREE.DoubleSide : THREE.FrontSide; shell.needsUpdate = true;
+  }
 }
 
-const slot = { y: LIFT + 0.5 + SLOT_Y, z: F + 0.006, w: 0.7 };
+const slot = { x: 0, y: LIFT + 0.5 + SLOT_Y, z: F + 0.006, w: 0.7 };
 const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), slot.y);
 let paper = null, actx = null, printing = false;
 
@@ -1396,7 +1469,9 @@ const clock = new THREE.Clock();
     roll.rotation.x += dt * 1.6;
     platen.rotation.x -= dt * 11;
     gearB.rotation.x -= dt * 11; gearA.rotation.x += dt * 11 * 0.6; gearC.rotation.x -= dt * 11 * 0.6 * 2.14;
-    headMat.emissiveIntensity = 0.12 + Math.random() * 0.1;
+    headMat.emissiveIntensity = realHead.emissiveIntensity = 0.12 + Math.random() * 0.1;
+    if (realRoller) realRoller.rotation.x -= dt * 11;
+    if (realRoll) realRoll.rotation.x += dt * 1.6;
   }
   vfUpdate();
   controls.update(); renderer.render(scene, view);
@@ -1408,7 +1483,7 @@ const clock = new THREE.Clock();
   const onCamera = e => {
     const r = el.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), view);
-    return ray.intersectObject(body, true).length > 0 || (paper ? ray.intersectObject(paper, true).length > 0 : false);
+    return ray.intersectObject(rig, true).length > 0 || (paper ? ray.intersectObject(paper, true).length > 0 : false);
   };
   let lastShot = 0;
   const tryShoot = e => {                              // a click or tap shoots; a drag spins the camera
@@ -1430,8 +1505,8 @@ window.cam3d = {
     const t0 = performance.now();
     (function k() {
       const t = (performance.now() - t0) / 320, a = t >= 1 ? 0 : Math.sin(t * Math.PI);
-      flashMat.emissiveIntensity = 0.35 + a * 7;
-      if (!calm()) shutter.position.y = 0.512 - a * 0.014;
+      flashMat.emissiveIntensity = 0.35 + a * 7; realFlash.emissiveIntensity = a * 9;
+      if (!calm()) shutterObj.position.y = shutterY0 - a * 0.014;
       if (t < 1) requestAnimationFrame(k);
     })();
   },
@@ -1459,7 +1534,7 @@ window.cam3d = {
     geo.computeVertexNormals();
     const sheet = new THREE.Mesh(geo, mat); sheet.castShadow = true;
     paper = new THREE.Group(); paper.userData.sheet = sheet; paper.add(sheet);
-    paper.position.set(0, slot.y, slot.z); paper.rotation.x = -0.035;
+    paper.position.set(slot.x, slot.y, slot.z); paper.rotation.x = -0.035;
     scene.add(paper);
     const top = h / 2, travel = h - 0.015;
     sheet.position.y = top;
@@ -1469,7 +1544,7 @@ window.cam3d = {
     try {
       for (let i = 1; i <= steps; i++) {  // the print head advances one row at a time
         sheet.position.y = top - travel * i / steps;
-        body.position.x = (i % 2 ? 1 : -1) * 0.003;
+        rig.position.x = (i % 2 ? 1 : -1) * 0.003;
         if (actx) {
           const o = actx.createOscillator(), g = actx.createGain();
           o.type = "square"; o.frequency.value = 62 + Math.random() * 14; g.gain.value = 0.025;
@@ -1477,7 +1552,7 @@ window.cam3d = {
         }
         await wait(55);
       }
-    } finally { printing = false; headMat.emissiveIntensity = 0; body.position.x = 0; }
+    } finally { printing = false; headMat.emissiveIntensity = realHead.emissiveIntensity = 0; rig.position.x = 0; }
     await wait(450);
   }
 };
@@ -1492,9 +1567,11 @@ window.cam3d = {
   }));
   document.getElementById("models").hidden = false;
 }
-stage.hidden = false; resize();
-document.body.classList.add("has-cam3d");
-window.cam3d.ready = true;
+modelLoaded.then(() => {
+  stage.hidden = false; resize();
+  document.body.classList.add("has-cam3d");
+  window.cam3d.ready = true;
+});
 </script>
 </body>
 </html>
