@@ -390,7 +390,7 @@ const DITHERS = {                                   // [dx, dy, weight] lists an
   bayer:    { name: "Bayer",               bayer: [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5] }
 };
 const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
-const dith = { method: "fs", size: 2, color: "bw" };
+const dith = { method: "fs", size: 16, color: "bw" };   // chunky pixels, the way the camera prints
 if (!DITHERS[dith.method]) dith.method = "fs";
 const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
 function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
@@ -1369,15 +1369,25 @@ const realMats = {
   body: shell, clear: shell,
   black: M(0x0c0c0d, 0.45), plastic: M(0xdcdcd8, 0.55), steel: M(0xd6d6d8, 0.22, 1, { envMapIntensity: 1.2 }), darkmetal: M(0x2a2a2d, 0.35, 0.9),
   glass: new THREE.MeshPhysicalMaterial({ color: 0x0a0c12, roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.8 }),
-  battery: M(0x8b97a8, 0.3, 0.7), cord: M(0xc0180f, 0.5), pcb: M(0x101012, 0.42, 0.15), chip: M(0x141416, 0.4, 0.2)
+  battery: M(0x0b0b0d, 0.38, 0.1), cord: M(0xc0180f, 0.5), pcb: M(0x101012, 0.42, 0.15), chip: M(0x141416, 0.4, 0.2)
 };
+const realDecals = [], artLoader = new THREE.TextureLoader();
+const artTex = t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+// printed graphics, from the builders' silk print and battery artwork: white-on-clear pictures, tinted per model
+function decal(src, geo, x, y, z, rx, ry, neon, clear, noClear) {
+  const tex = !src ? null : artTex(typeof src === "string" ? artLoader.load("models/art/" + src + ".png") : src);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mesh = add(geo, mat, x, y, z, rx, ry, 0, real); mesh.castShadow = false;
+  realDecals.push({ mat, mesh, neon, clear, noClear });
+  return mesh;
+}
 const realFlash = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, emissive: 0xfff0c0, emissiveIntensity: 0, roughness: 0.2 });
 const realHead = new THREE.MeshStandardMaterial({ color: 0x3b3e43, roughness: 0.45, emissive: 0xff3b10, emissiveIntensity: 0 });
 const R_LX = 0.291, R_LY = 0.327, R_F = 0.2446, R_SLOT_Y = 0.154, R_SLOT_X = -0.011;   // measured on the original, in body widths
 function useReal(root) {
   root.traverse(o => {
     if (!o.isMesh) return;
-    o.material = realMats[o.material.name] || realMats.plastic;
+    o.material = o.name === "Shutter" || o.name === "Buttons" ? accent : realMats[o.material.name] || realMats.plastic;
     o.castShadow = o.receiveShadow = true;
     if (o.material === shell) glassParts.push(o);
   });
@@ -1417,6 +1427,32 @@ function useReal(root) {
   add(new THREE.CylinderGeometry(0.14, 0.14, 0.675, 56), paperMat, 0, 0, 0, 0, 0, Q, realRoll);
   add(new THREE.BoxGeometry(0.675, 0.004, 0.012), M(0xb9bcc0, 0.5), 0, 0.14, 0, 0, 0, 0, realRoll);
   add(new THREE.CylinderGeometry(0.04, 0.04, 0.68, 24), M(0x8d8f93, 0.5), 0, 0, 0, 0, 0, Q, realRoll);
+  // the printing: underside text, DA1 on the back, button marks, the battery label and the line on the board
+  const P = (w, h) => new THREE.PlaneGeometry(w, h);
+  decal("bottom", P(0.713, 0.118), 0.0615, -0.5006, -0.07, Q, 0, 0x8a1420, 0xffffff);
+  decal("da1", P(0.17, 0.0762), 0.315, -0.362, -0.2452, 0, Math.PI, 0x8a1420, 0xffffff, true);
+  decal("bolt", P(0.0164, 0.026), 0, 0.5157, 0.0185, -Q, 0, 0xa5a6cf, 0x9a9da3);
+  decal("power", P(0.0245, 0.026), -0.5064, -0.195, -0.1006, 0, -Q, 0xa5a6cf, 0x9a9da3);
+  decal(null, new THREE.RingGeometry(0.039, 0.045, 48), -0.25, 0.5064, 0.0184, -Q, 0, 0x0c0c0d, 0x8a8d92).material.alphaTest = 0;
+  {                                                      // battery label, wrapped round the cell and facing the back
+    const cy = -0.357, cz = -0.102, r = 0.1088, x0 = 0.405, x1 = -0.155, arc = 0.93, N = 16, pos = [], uv = [], idx = [];
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= 1; i++) {
+      const a = (j / N - 0.5) * arc;
+      pos.push(i ? x1 : x0, cy + r * Math.sin(a), cz - r * Math.cos(a)); uv.push(i, j / N);
+    }
+    for (let j = 0; j < N; j++) { const k = j * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    decal("battery", g, 0, 0, 0, 0, 0, 0xffffff, 0xffffff);
+  }
+  {                                                      // "STAY IN THE MOMENT", printed on the back of the main board
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 400;
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.font = '800 150px Poppins, Montserrat, "Helvetica Neue", Arial, sans-serif';
+    x.fillText("STAY IN THE", 512, 115, 980); x.fillText("MOMENT", 512, 290, 980);
+    decal(new THREE.CanvasTexture(c), P(0.19, 0.074), 0.03, 0.335, -0.0834, 0, Math.PI, 0xffffff, 0xffffff);
+  }
   slot.x = R_SLOT_X; slot.y = LIFT + 0.5 + R_SLOT_Y; slot.z = 0.238; slot.w = 0.68; clip.constant = slot.y;
   body.visible = false; real.visible = true; rig = real; hasReal = true;
   setModel(modelName);
@@ -1450,6 +1486,7 @@ function setModel(name) {
     shell.bumpScale = 0;                                 // the real clear one is frosted
     shell.roughness = clear ? 0.13 : 0.46; shell.thickness = clear ? 0.03 : 0; shell.clearcoat = clear ? 0.6 : 0;
     shell.side = clear ? THREE.DoubleSide : THREE.FrontSide; shell.needsUpdate = true;
+    realDecals.forEach(d => { d.mat.color.set(clear ? d.clear : d.neon); d.mesh.visible = !(clear && d.noClear); });
   }
 }
 
