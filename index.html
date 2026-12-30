@@ -390,7 +390,7 @@ const DITHERS = {                                   // [dx, dy, weight] lists an
   bayer:    { name: "Bayer",               bayer: [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5] }
 };
 const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
-const dith = { method: "fs", size: 16, color: "bw" };   // chunky pixels, the way the camera prints
+const dith = { method: "fs", size: 4, color: "bw" };    // fine Floyd-Steinberg grain, the way the camera prints
 if (!DITHERS[dith.method]) dith.method = "fs";
 const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
 function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
@@ -1446,13 +1446,9 @@ function useReal(root) {
     g.setIndex(idx); g.computeVertexNormals();
     decal("battery", g, 0, 0, 0, 0, 0, 0xffffff, 0xffffff);
   }
-  {                                                      // "STAY IN THE MOMENT", printed on the back of the main board
-    const c = document.createElement("canvas"); c.width = 1024; c.height = 400;
-    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle";
-    x.font = '800 150px Poppins, Montserrat, "Helvetica Neue", Arial, sans-serif';
-    x.fillText("STAY IN THE", 512, 115, 980); x.fillText("MOMENT", 512, 290, 980);
-    decal(new THREE.CanvasTexture(c), P(0.19, 0.074), 0.03, 0.335, -0.0834, 0, Math.PI, 0xffffff, 0xffffff);
-  }
+  // the builders' own lettering, printed on the back of the main board
+  decal("stay", P(0.16, 0.0501), -0.015, 0.335, -0.0834, 0, Math.PI, 0xffffff, 0xffffff);
+  decal("smile", P(0.085, 0.0223), -0.157, 0.335, -0.0834, 0, Math.PI, 0xffffff, 0xffffff);
   slot.x = R_SLOT_X; slot.y = LIFT + 0.5 + R_SLOT_Y; slot.z = 0.238; slot.w = 0.68; clip.constant = slot.y;
   body.visible = false; real.visible = true; rig = real; hasReal = true;
   setModel(modelName);
