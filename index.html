@@ -390,7 +390,7 @@ const DITHERS = {                                   // [dx, dy, weight] lists an
   bayer:    { name: "Bayer",               bayer: [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5] }
 };
 const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
-const dith = { method: "fs", size: 4, color: "bw" };    // fine Floyd-Steinberg grain, the way the camera prints
+const dith = { method: "fs", size: 3, color: "bw" };    // fine Floyd-Steinberg grain, the way the camera prints
 if (!DITHERS[dith.method]) dith.method = "fs";
 const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
 function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
