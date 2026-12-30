@@ -252,6 +252,7 @@
       <label><input type="radio" name="model" id="model-clear" value="clear"><span class="sw sw-clear"></span>Clear</label>
     </div>
 
+    <div hidden><!-- the builders asked for no settings: the booth prints the way the camera does. The controls stay in the page, unseen, so the code that reads them keeps working. -->
     <button class="rawsw" id="ditherBtn" type="button" role="switch" aria-checked="false"><span class="track" aria-hidden="true"><span class="knob"></span></span>Raw</button>
     <div class="dbar" id="dbar" hidden>
       <canvas id="dprev" width="200" height="250" aria-label="Live dither preview"></canvas>
@@ -302,6 +303,7 @@
         </div>
       </div>
     </details>
+    </div>
     <p class="hint">Press <kbd>Space</kbd> or click the camera to shoot. Unofficial fan project, made with love and zero permission. May or may not be affiliated with DA1 Camera or Twogather, depending on how much they like it.</p>
   </section>
 
@@ -389,7 +391,6 @@ const DITHERS = {                                   // [dx, dy, weight] lists an
 };
 const GB = [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]];
 const dith = { method: "fs", size: 2, color: "bw" };
-try { Object.assign(dith, JSON.parse(localStorage.getItem("da1-booth-dither-v2") || "{}")); } catch {}
 if (!DITHERS[dith.method]) dith.method = "fs";
 const dcan = document.createElement("canvas"), dctx = dcan.getContext("2d", { willReadFrequently: true });
 function quantize(buf, w, h, levels) {              // in place: every value in 0..1 becomes one of `levels` steps
@@ -617,7 +618,7 @@ const TOUCH = matchMedia("(pointer: coarse)").matches;
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     state.camFailed = true;
-    say(TOUCH ? "The live camera is not available in this browser. Tap the camera to take the picture with your phone's camera instead." : "This browser cannot reach the camera on this page. Open Print settings to print a photo instead.");
+    say(TOUCH ? "The live camera is not available in this browser. Tap the camera to take the picture with your phone's camera instead." : "This browser cannot reach the camera on this page.");
     return;
   }
   say("Waiting for the camera. Your browser may ask for permission.");
@@ -637,7 +638,7 @@ async function startCamera() {
     const missing = err && (err.name === "NotFoundError" || err.name === "OverconstrainedError");
     say(blocked
       ? "Camera access is blocked. Allow the camera for this page in your browser's address bar, then click the camera."
-      : missing ? "No camera was found on this computer. Open Print settings to print a photo instead."
+      : missing ? "No camera was found on this computer."
       : "The camera did not start. Close other apps that use it, then click the camera.");
   }
 }
@@ -668,7 +669,6 @@ $("fileIn").addEventListener("change", async e => {
 });
 
 /* ---------- controls ---------- */
-try { const sv = localStorage.getItem("da1-booth-style-v2"); if (sv && STYLES[sv]) { state.style = sv; $("style-" + sv).checked = true; } } catch {}
 const saveDither = () => { try { localStorage.setItem("da1-booth-dither-v2", JSON.stringify(dith)); } catch {} };
 let paintDither = function () {
   $("dlab").hidden = state.style !== "dither";
@@ -1369,7 +1369,7 @@ const realMats = {
   body: shell, clear: shell,
   black: M(0x0c0c0d, 0.45), plastic: M(0xdcdcd8, 0.55), steel: M(0xd6d6d8, 0.22, 1, { envMapIntensity: 1.2 }), darkmetal: M(0x2a2a2d, 0.35, 0.9),
   glass: new THREE.MeshPhysicalMaterial({ color: 0x0a0c12, roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.8 }),
-  battery: M(0x8b97a8, 0.3, 0.7), cord: M(0xc0180f, 0.5), pcb: M(0x0e3b29, 0.5, 0.1), chip: M(0x141416, 0.4, 0.2)
+  battery: M(0x8b97a8, 0.3, 0.7), cord: M(0xc0180f, 0.5), pcb: M(0x101012, 0.42, 0.15), chip: M(0x141416, 0.4, 0.2)
 };
 const realFlash = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, emissive: 0xfff0c0, emissiveIntensity: 0, roughness: 0.2 });
 const realHead = new THREE.MeshStandardMaterial({ color: 0x3b3e43, roughness: 0.45, emissive: 0xff3b10, emissiveIntensity: 0 });
@@ -1384,6 +1384,12 @@ function useReal(root) {
   real.add(root);
   const sh = root.getObjectByName("Shutter");
   if (sh) { shutterObj = sh; shutterY0 = sh.position.y; }
+  const lg = root.getObjectByName("Lugs");               // the strap lugs sat a little off the side walls: seat them against the shell
+  if (lg && lg.isMesh) {
+    const pa = lg.geometry.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const x = pa.getX(i); pa.setX(i, x - Math.sign(x) * 0.0238); }
+    pa.needsUpdate = true; lg.geometry.computeBoundingBox(); lg.geometry.computeBoundingSphere();
+  }
   const ro = root.getObjectByName("Roller");
   if (ro && ro.isMesh) {                                 // spin it about its own axle
     const c = new THREE.Box3().setFromObject(ro).getCenter(new THREE.Vector3());
