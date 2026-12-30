@@ -1480,7 +1480,7 @@ function setModel(name) {
   inside.visible = clear && !hasReal; rims.visible = clear && !hasReal;
   if (hasReal) {
     shell.bumpScale = 0;                                 // the real clear one is frosted
-    shell.roughness = clear ? 0.13 : 0.46; shell.thickness = clear ? 0.03 : 0; shell.clearcoat = clear ? 0.6 : 0;
+    shell.roughness = clear ? 0.04 : 0.46; shell.thickness = clear ? 0.03 : 0; shell.clearcoat = clear ? 0.6 : 0;
     shell.side = clear ? THREE.DoubleSide : THREE.FrontSide; shell.needsUpdate = true;
     realDecals.forEach(d => { d.mat.color.set(clear ? d.clear : d.neon); d.mesh.visible = !(clear && d.noClear); });
   }
